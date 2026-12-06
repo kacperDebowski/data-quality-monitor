@@ -26,13 +26,9 @@ celery_app.conf.update(
 
 @celery_app.task(name="execute_validation_rule")
 def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger.MANUAL.value):
-    """
-    Zadanie Celery: pobiera regułę z bazy, wykonuje zapytanie na bazie docelowej
-    i zapisuje wynik w tabeli RuleExecutionHistory.
-    """
+    """Runs a rule against its source database and stores the result in the history."""
     db = SessionLocal()
     try:
-        # 1. Pobieramy regułę z naszej bazy
         rule = db.query(models.ValidationRule).filter(models.ValidationRule.id == rule_id).first()
         if not rule:
             return {"status": "error", "message": f"Reguła o ID {rule_id} nie istnieje."}
@@ -66,7 +62,6 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
                 error_message=describe_error(error),
             )
 
-        # 3. Zapisujemy wynik w historii
         db.add(history_entry)
         db.commit()
         db.refresh(history_entry)

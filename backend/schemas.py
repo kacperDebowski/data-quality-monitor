@@ -16,7 +16,7 @@ from models import (
     RuleType,
 )
 
-# --- Schematy dla Połączeń z Bazą (Database Connection) ---
+# --- Database connections ---
 
 
 class DatabaseConnectionCreate(BaseModel):

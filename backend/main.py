@@ -28,23 +28,19 @@ from quality import (
 )
 from source_db import SourceDatabaseError, describe_error, source_session
 
-# --- KONFIGURACJA HARMONOGRAMU (APSCHEDULER) ---
-
 
 def trigger_scheduled_rules():
-    """Funkcja wywoływana cyklicznie przez APScheduler – zleca wykonanie wszystkich reguł."""
+    """Queues every rule for execution; called periodically by APScheduler."""
     db = SessionLocal()
     try:
         rules = db.query(models.ValidationRule).all()
         for rule in rules:
-            # Wysyłamy zadanie asynchronicznie do kolejki Redis/Celery
             execute_validation_rule.delay(rule.id, models.ExecutionTrigger.SCHEDULED.value)
     finally:
         db.close()
 
 
 scheduler = BackgroundScheduler()
-# Ustawiamy cykliczne uruchamianie wszystkich reguł co 5 minut
 scheduler.add_job(
     trigger_scheduled_rules, "interval", minutes=5, id="run_all_rules_job", replace_existing=True
 )
@@ -54,7 +50,6 @@ scheduler.add_job(
 async def lifespan(app: FastAPI):
     scheduler.start()
     yield
-    # Zatrzymujemy harmonogram przy wyłączeniu serwera
     scheduler.shutdown()
 
 
@@ -112,9 +107,11 @@ def get_connection_or_404(db: Session, connection_id: int) -> models.DatabaseCon
     return db_connection
 
 
-# ---------------------------------------------------------
-# ENDPOINTY: ZARZĄDZANIE POŁĄCZENIAMI (DATABASE CONNECTIONS)
-# ---------------------------------------------------------
+def get_rule_or_404(db: Session, rule_id: int) -> models.ValidationRule:
+    db_rule = db.get(models.ValidationRule, rule_id)
+    if not db_rule:
+        raise HTTPException(status_code=404, detail="Nie znaleziono takiej reguły")
+    return db_rule
 
 
 @app.post("/connections/", response_model=schemas.DatabaseConnectionResponse, tags=["Connections"])
@@ -155,35 +152,16 @@ def read_connection_schema(connection_id: int, db: Session = Depends(get_db)):
 @app.delete("/connections/{connection_id}", tags=["Connections"])
 def delete_connection(connection_id: int, db: Session = Depends(get_db)):
     """Usuwa połączenie wraz z przypisanymi regułami."""
-    db_connection = (
-        db.query(models.DatabaseConnection)
-        .filter(models.DatabaseConnection.id == connection_id)
-        .first()
-    )
-    if not db_connection:
-        raise HTTPException(status_code=404, detail="Nie znaleziono takiego połączenia")
-
+    db_connection = get_connection_or_404(db, connection_id)
     db.delete(db_connection)
     db.commit()
     return {"status": "success", "message": f"Połączenie {connection_id} usunięte"}
 
 
-# ---------------------------------------------------------
-# ENDPOINTY: ZARZĄDZANIE REGUŁAMI (VALIDATION RULES)
-# ---------------------------------------------------------
-
-
 @app.post("/rules/", response_model=schemas.ValidationRuleResponse, tags=["Rules"])
 def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db)):
     """Dodaje nową regułę walidacyjną."""
-    db_connection = (
-        db.query(models.DatabaseConnection)
-        .filter(models.DatabaseConnection.id == rule.database_id)
-        .first()
-    )
-    if not db_connection:
-        raise HTTPException(status_code=404, detail="Baza danych o podanym ID nie istnieje")
-
+    db_connection = get_connection_or_404(db, rule.database_id)
     with connected_source(db_connection) as source:
         try:
             resolved = verify_rule_identifiers(source, rule)
@@ -211,28 +189,16 @@ def read_rules(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
 @app.delete("/rules/{rule_id}", tags=["Rules"])
 def delete_rule(rule_id: int, db: Session = Depends(get_db)):
     """Usuwa regułę sprawdzającą i historię jej wykonań."""
-    db_rule = db.query(models.ValidationRule).filter(models.ValidationRule.id == rule_id).first()
-    if not db_rule:
-        raise HTTPException(status_code=404, detail="Nie znaleziono takiej reguły")
-
+    db_rule = get_rule_or_404(db, rule_id)
     db.delete(db_rule)
     db.commit()
     return {"status": "success", "message": f"Reguła {rule_id} usunięta"}
 
 
-# ---------------------------------------------------------
-# NOWE ENDPOINTY (FAZA 2): WYKONYWANIE REGUŁ I HISTORIA
-# ---------------------------------------------------------
-
-
 @app.post("/rules/{rule_id}/execute", tags=["Execution & History"])
 def run_rule_now(rule_id: int, db: Session = Depends(get_db)):
     """Zleca natychmiastowe wykonanie reguły walidacyjnej w tle przez Celery."""
-    db_rule = db.query(models.ValidationRule).filter(models.ValidationRule.id == rule_id).first()
-    if not db_rule:
-        raise HTTPException(status_code=404, detail="Nie znaleziono takiej reguły")
-
-    # Wywołanie .delay() wrzuca zadanie do Redisa i natychmiast zwraca odpowiedź HTTP
+    get_rule_or_404(db, rule_id)
     task = execute_validation_rule.delay(rule_id, models.ExecutionTrigger.MANUAL.value)
     return {
         "status": "queued",
@@ -255,9 +221,7 @@ def get_rule_history(
     db: Session = Depends(get_db),
 ):
     """Zwraca historię wykonań dla konkretnej reguły (od najnowszych)."""
-    if not db.get(models.ValidationRule, rule_id):
-        raise HTTPException(status_code=404, detail="Nie znaleziono takiej reguły")
-
+    get_rule_or_404(db, rule_id)
     history = models.RuleExecutionHistory
     query = (
         select(history)
@@ -270,11 +234,6 @@ def get_rule_history(
         .offset(offset)
     )
     return list(db.scalars(query))
-
-
-# ---------------------------------------------------------
-# ENDPOINTY: DASHBOARD, DQS I LOGI WYKONAŃ (ADR-012, ADR-021)
-# ---------------------------------------------------------
 
 
 @app.get(
