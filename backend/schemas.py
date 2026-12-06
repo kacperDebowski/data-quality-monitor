@@ -1,56 +1,226 @@
-from pydantic import BaseModel, Field
-from typing import Optional
 from datetime import datetime
-from models import RuleType, ExecutionStatus # <-- Zaktualizowany import o ExecutionStatus
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
+from crypto import decrypt_connection_uri, mask_connection_uri
+from models import (
+    CheckType,
+    DatabaseConnection,
+    ExecutionStatus,
+    ExecutionTrigger,
+    QualityDimension,
+    RuleType,
+)
 
 # --- Schematy dla Połączeń z Bazą (Database Connection) ---
 
-class DatabaseConnectionBase(BaseModel):
-    name: str = Field(..., example="Hurtownia Produkcyjna - Snowflake")
-    connection_uri: str = Field(..., example="postgresql://admin:adminpassword@localhost:5432/data_quality_db")
 
-class DatabaseConnectionCreate(DatabaseConnectionBase):
-    pass
+class DatabaseConnectionCreate(BaseModel):
+    name: str = Field(..., examples=["Hurtownia produkcyjna"])
+    connection_uri: str = Field(
+        ..., examples=["postgresql://readonly:secret@127.0.0.1:5433/source_db"]
+    )
 
-class DatabaseConnectionResponse(DatabaseConnectionBase):
+    @field_validator("connection_uri")
+    @classmethod
+    def validate_connection_uri(cls, value: str) -> str:
+        try:
+            url = make_url(value)
+        except ArgumentError:
+            raise ValueError("Nieprawidłowy format adresu URI połączenia.") from None
+        # Only PostgreSQL sources are supported (ADR-015).
+        if url.get_backend_name() != "postgresql":
+            raise ValueError("Obsługiwane są wyłącznie bazy PostgreSQL (postgresql://...).")
+        return value
+
+
+class DatabaseConnectionResponse(BaseModel):
     id: int
+    name: str
+    connection_uri: str = Field(..., description="URI z zamaskowanym hasłem")
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    @classmethod
+    def from_model(cls, connection: DatabaseConnection) -> "DatabaseConnectionResponse":
+        return cls(
+            id=connection.id,
+            name=connection.name,
+            connection_uri=mask_connection_uri(
+                decrypt_connection_uri(connection.connection_uri_encrypted)
+            ),
+            created_at=connection.created_at,
+        )
 
 
-# --- Schematy dla Reguł Walidacyjnych (Validation Rule) ---
+# --- Validation rule parameters (ADR-011, MODEL_API section 1.4) ---
+
+
+class EmptyParameters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RegexParameters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pattern: str = Field(..., min_length=1, max_length=1000, examples=["^[0-9]{11}$"])
+
+
+class RangeParameters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min: float | None = None
+    max: float | None = None
+
+    @model_validator(mode="after")
+    def validate_bounds(self) -> "RangeParameters":
+        if self.min is None and self.max is None:
+            raise ValueError("Zakres wymaga podania co najmniej jednej granicy (min lub max).")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError("Dolna granica zakresu (min) nie może być większa od górnej (max).")
+        return self
+
+
+class ForeignKeyParameters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ref_table: str = Field(..., min_length=1, max_length=100)
+    ref_column: str = Field(..., min_length=1, max_length=100)
+
+
+PARAMETERS_BY_CHECK_TYPE: dict[CheckType, type[BaseModel]] = {
+    CheckType.NULL_CHECK: EmptyParameters,
+    CheckType.DUPLICATE: EmptyParameters,
+    CheckType.REGEX: RegexParameters,
+    CheckType.RANGE: RangeParameters,
+    CheckType.FOREIGN_KEY: ForeignKeyParameters,
+}
+
+# ADR-009 maps only these check types to a dimension; RANGE and FOREIGN_KEY are an open
+# decision, so their dimension must be chosen explicitly.
+DEFAULT_DIMENSION_BY_CHECK_TYPE: dict[CheckType, QualityDimension] = {
+    CheckType.NULL_CHECK: QualityDimension.COMPLETENESS,
+    CheckType.DUPLICATE: QualityDimension.UNIQUENESS,
+    CheckType.REGEX: QualityDimension.FORMAT,
+}
+
+POLISH_ERROR_MESSAGES = {
+    "missing": "pole wymagane",
+    "extra_forbidden": "niedozwolone pole",
+}
+
+
+def _describe_errors(error: ValidationError) -> str:
+    parts = []
+    for item in error.errors():
+        if item["type"] == "value_error":
+            message = str(item["ctx"]["error"])
+        else:
+            message = POLISH_ERROR_MESSAGES.get(item["type"], item["msg"])
+        location = ".".join(str(part) for part in item["loc"])
+        parts.append(f"{location}: {message}" if location else message)
+    return "; ".join(parts)
+
+
+def validate_rule_parameters(check_type: CheckType, parameters: dict[str, Any]) -> dict[str, Any]:
+    try:
+        validated = PARAMETERS_BY_CHECK_TYPE[check_type].model_validate(parameters)
+    except ValidationError as error:
+        raise ValueError(
+            f"Nieprawidłowe parametry dla typu kontroli {check_type.value}: "
+            f"{_describe_errors(error)}"
+        ) from None
+    return validated.model_dump()
+
+
+# --- Validation rules ---
+
 
 class ValidationRuleBase(BaseModel):
     database_id: int
-    name: str = Field(..., example="Sprawdzenie pustych opisów reguł")
-    description: Optional[str] = None
+    name: str = Field(..., min_length=1, max_length=100, examples=["Brakujące numery PESEL"])
+    description: str | None = None
     rule_type: RuleType = RuleType.BUILT_IN
-    target_table: str = Field(..., example="validation_rules")
-    target_column: Optional[str] = Field(None, example="description")
-    custom_sql: Optional[str] = None
+    check_type: CheckType | None = None
+    target_table: str = Field(..., min_length=1, max_length=100, examples=["customers"])
+    target_column: str | None = Field(None, max_length=100, examples=["pesel"])
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    custom_sql: str | None = None
+    total_sql: str | None = None
+    max_anomaly_ratio: float = Field(0.0, ge=0, le=1)
+    weight: float = Field(1.0, gt=0)
+    interval_minutes: int | None = Field(None, gt=0)
+    is_active: bool = True
+
 
 class ValidationRuleCreate(ValidationRuleBase):
-    pass
+    dimension: QualityDimension | None = Field(
+        None,
+        description="Domyślnie wynika z check_type (NULL_CHECK, DUPLICATE, REGEX); "
+        "wymagany dla RANGE, FOREIGN_KEY i CUSTOM_SQL.",
+    )
+
+    @model_validator(mode="after")
+    def validate_rule(self) -> "ValidationRuleCreate":
+        if self.rule_type == RuleType.BUILT_IN:
+            self._validate_built_in()
+        else:
+            self._validate_custom_sql()
+        return self
+
+    def _validate_built_in(self) -> None:
+        if self.check_type is None:
+            raise ValueError("Reguła BUILT_IN wymaga podania typu kontroli (check_type).")
+        if not self.target_column:
+            raise ValueError("Reguła BUILT_IN wymaga podania kolumny docelowej (target_column).")
+        if self.custom_sql or self.total_sql:
+            raise ValueError("Pola custom_sql i total_sql są dozwolone tylko dla reguł CUSTOM_SQL.")
+        self.parameters = validate_rule_parameters(self.check_type, self.parameters)
+        if self.dimension is None:
+            self.dimension = DEFAULT_DIMENSION_BY_CHECK_TYPE.get(self.check_type)
+        if self.dimension is None:
+            raise ValueError(
+                f"Dla typu kontroli {self.check_type.value} należy wybrać wymiar jakości "
+                "(dimension)."
+            )
+
+    def _validate_custom_sql(self) -> None:
+        if not self.custom_sql or not self.custom_sql.strip():
+            raise ValueError("Reguła CUSTOM_SQL wymaga podania zapytania (custom_sql).")
+        if self.check_type is not None:
+            raise ValueError("Reguła CUSTOM_SQL nie może mieć typu kontroli (check_type).")
+        if self.parameters:
+            raise ValueError("Reguła CUSTOM_SQL nie przyjmuje parametrów (parameters).")
+        if self.dimension is None:
+            raise ValueError("Reguła CUSTOM_SQL wymaga wybrania wymiaru jakości (dimension).")
+
 
 class ValidationRuleResponse(ValidationRuleBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
+    dimension: QualityDimension
+    next_run_at: datetime | None = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
 
+# --- Rule execution history ---
 
-# --- NOWE: Schematy dla Historii Wykonań (Rule Execution History) ---
 
 class RuleExecutionHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     rule_id: int
     execution_time: datetime
     status: ExecutionStatus
-    result_value: Optional[int] = None
-    error_message: Optional[str] = None
-
-    class Config:
-        from_attributes = True
+    trigger: ExecutionTrigger
+    anomaly_count: int | None = None
+    rows_scanned: int | None = None
+    duration_ms: int | None = None
+    anomaly_ratio: float | None = None
+    zscore: float | None = None
+    is_outlier: bool = False
+    error_message: str | None = None

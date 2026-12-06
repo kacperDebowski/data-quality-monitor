@@ -1,18 +1,16 @@
-from celery import Celery
 from datetime import datetime
 
-from database import SessionLocal
+from celery import Celery
+
 import models
+from config import get_settings
+from crypto import decrypt_connection_uri
+from database import SessionLocal
 from engine import build_validation_query, run_validation_query
 
-# Konfiguracja Celery z wykorzystaniem Redisa jako brokera i backendu wyników
-REDIS_URL = "redis://localhost:6379/0"
+REDIS_URL = get_settings().redis_url
 
-celery_app = Celery(
-    "data_quality_tasks",
-    broker=REDIS_URL,
-    backend=REDIS_URL
-)
+celery_app = Celery("data_quality_tasks", broker=REDIS_URL, backend=REDIS_URL)
 
 celery_app.conf.update(
     task_serializer="json",
@@ -22,8 +20,9 @@ celery_app.conf.update(
     enable_utc=True,
 )
 
+
 @celery_app.task(name="execute_validation_rule")
-def execute_validation_rule(rule_id: int):
+def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger.MANUAL.value):
     """
     Zadanie Celery: pobiera regułę z bazy, wykonuje zapytanie na bazie docelowej
     i zapisuje wynik w tabeli RuleExecutionHistory.
@@ -35,17 +34,20 @@ def execute_validation_rule(rule_id: int):
         if not rule:
             return {"status": "error", "message": f"Reguła o ID {rule_id} nie istnieje."}
 
-        connection_uri = rule.database.connection_uri
+        # Celery serializes arguments as JSON, so the trigger arrives as the enum value.
+        execution_trigger = models.ExecutionTrigger(trigger)
 
         # 2. Budujemy i wykonujemy zapytanie SQL
         try:
+            # Decrypted inside the try block so that a wrong FERNET_KEY is recorded as ERROR.
+            connection_uri = decrypt_connection_uri(rule.database.connection_uri_encrypted)
             query = build_validation_query(rule)
             invalid_records_count = run_validation_query(connection_uri, query)
 
             # Jeśli znaleziono 0 błędów -> SUCCESS, jeśli > 0 błędów -> FAILED
             status = (
-                models.ExecutionStatus.SUCCESS 
-                if invalid_records_count == 0 
+                models.ExecutionStatus.SUCCESS
+                if invalid_records_count == 0
                 else models.ExecutionStatus.FAILED
             )
 
@@ -53,8 +55,9 @@ def execute_validation_rule(rule_id: int):
                 rule_id=rule.id,
                 execution_time=datetime.utcnow(),
                 status=status,
-                result_value=invalid_records_count,
-                error_message=None
+                trigger=execution_trigger,
+                anomaly_count=invalid_records_count,
+                error_message=None,
             )
 
         except Exception as query_error:
@@ -63,8 +66,9 @@ def execute_validation_rule(rule_id: int):
                 rule_id=rule.id,
                 execution_time=datetime.utcnow(),
                 status=models.ExecutionStatus.ERROR,
-                result_value=None,
-                error_message=str(query_error)
+                trigger=execution_trigger,
+                anomaly_count=None,
+                error_message=str(query_error),
             )
 
         # 3. Zapisujemy wynik w historii
@@ -76,8 +80,9 @@ def execute_validation_rule(rule_id: int):
             "rule_id": rule.id,
             "history_id": history_entry.id,
             "status": history_entry.status.value,
-            "result_value": history_entry.result_value,
-            "error_message": history_entry.error_message
+            "trigger": history_entry.trigger.value,
+            "anomaly_count": history_entry.anomaly_count,
+            "error_message": history_entry.error_message,
         }
     finally:
         db.close()
