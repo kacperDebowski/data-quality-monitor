@@ -10,6 +10,7 @@ from introspection import IdentifierError
 from profiling import MAX_VALUE_LENGTH, profile_table
 
 UNREACHABLE_URI = "postgresql://u:p@127.0.0.1:1/db"
+UUID_VALUE = "2f1c9a7e-4b3d-4e8a-9c1f-5d6e7f8a9b0c"
 
 
 def by_column(profiles):
@@ -62,15 +63,18 @@ def types_table(test_database_url, source_database_url):
     long_text = "x" * (MAX_VALUE_LENGTH + 50)
     with engine.begin() as connection:
         connection.execute(
-            text("CREATE TABLE dq_source.profiling_types (flag boolean, doc json, note text)")
+            text(
+                "CREATE TABLE dq_source.profiling_types "
+                "(flag boolean, doc json, note text, token uuid)"
+            )
         )
         connection.execute(
             text(
                 "INSERT INTO dq_source.profiling_types VALUES "
-                "(true, '{\"a\": 1}', :note), (true, '{\"a\": 1}', 'krótki'), "
-                "(false, '[]', NULL)"
+                "(true, '{\"a\": 1}', :note, :uuid), (true, '{\"a\": 1}', 'krótki', :uuid), "
+                "(false, '[]', NULL, NULL)"
             ),
-            {"note": long_text},
+            {"note": long_text, "uuid": UUID_VALUE},
         )
     yield "dq_source.profiling_types"
     with engine.begin() as connection:
@@ -87,6 +91,15 @@ def test_types_without_ordering_or_equality_are_profiled(source_database_url, ty
     # json has no equality operator; values are compared as text.
     assert (doc.distinct_count, doc.min_value) == (2, None)
     assert doc.value_distribution[0] == {"value": '{"a": 1}', "count": 2}
+
+
+def test_uuid_column_is_profiled_without_bounds(source_database_url, types_table):
+    # PostgreSQL 15 has no min(uuid) or max(uuid); the run must still succeed.
+    token = by_column(profile_table(source_database_url, types_table))["token"]
+
+    assert (token.row_count, token.null_count, token.distinct_count) == (3, 1, 1)
+    assert (token.min_value, token.max_value) == (None, None)
+    assert token.value_distribution == [{"value": UUID_VALUE, "count": 2}]
 
 
 def test_long_values_are_shortened(source_database_url, types_table):

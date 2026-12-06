@@ -235,12 +235,12 @@ PARAMETERS_BY_CHECK_TYPE: dict[CheckType, type[BaseModel]] = {
     CheckType.FOREIGN_KEY: ForeignKeyParameters,
 }
 
-# ADR-009 maps only these check types to a dimension; RANGE and FOREIGN_KEY are an open
-# decision, so their dimension must be chosen explicitly.
 DEFAULT_DIMENSION_BY_CHECK_TYPE: dict[CheckType, QualityDimension] = {
     CheckType.NULL_CHECK: QualityDimension.COMPLETENESS,
     CheckType.DUPLICATE: QualityDimension.UNIQUENESS,
     CheckType.REGEX: QualityDimension.FORMAT,
+    CheckType.RANGE: QualityDimension.FORMAT,
+    CheckType.FOREIGN_KEY: QualityDimension.CONSISTENCY,
 }
 
 POLISH_ERROR_MESSAGES = {
@@ -295,8 +295,8 @@ class ValidationRuleBase(BaseModel):
 class ValidationRuleCreate(ValidationRuleBase):
     dimension: QualityDimension | None = Field(
         None,
-        description="Domyślnie wynika z check_type (NULL_CHECK, DUPLICATE, REGEX); "
-        "wymagany dla RANGE, FOREIGN_KEY i CUSTOM_SQL.",
+        description="Dla reguł BUILT_IN domyślnie wynika z check_type (ADR-009) i można go "
+        "nadpisać; wymagany dla CUSTOM_SQL.",
     )
 
     @model_validator(mode="after")
@@ -316,12 +316,7 @@ class ValidationRuleCreate(ValidationRuleBase):
             raise ValueError("Pola custom_sql i total_sql są dozwolone tylko dla reguł CUSTOM_SQL.")
         self.parameters = validate_rule_parameters(self.check_type, self.parameters)
         if self.dimension is None:
-            self.dimension = DEFAULT_DIMENSION_BY_CHECK_TYPE.get(self.check_type)
-        if self.dimension is None:
-            raise ValueError(
-                f"Dla typu kontroli {self.check_type.value} należy wybrać wymiar jakości "
-                "(dimension)."
-            )
+            self.dimension = DEFAULT_DIMENSION_BY_CHECK_TYPE[self.check_type]
 
     def _validate_custom_sql(self) -> None:
         if not self.custom_sql or not self.custom_sql.strip():

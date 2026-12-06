@@ -73,22 +73,28 @@ def test_default_dimension_can_be_overridden(client, database_id):
 
 
 @pytest.mark.parametrize(
-    ("check_type", "column", "parameters"),
+    ("check_type", "column", "parameters", "default", "override"),
     [
-        ("range", "age", {"min": 0, "max": 150}),
-        ("foreign_key", "country_code", {"ref_table": "dq_source.countries", "ref_column": "code"}),
+        ("range", "age", {"min": 0, "max": 150}, "format", "consistency"),
+        (
+            "foreign_key",
+            "country_code",
+            {"ref_table": "dq_source.countries", "ref_column": "code"},
+            "consistency",
+            "format",
+        ),
     ],
 )
-def test_range_and_foreign_key_require_explicit_dimension(
-    client, database_id, check_type, column, parameters
+def test_range_and_foreign_key_have_overridable_default_dimension(
+    client, database_id, check_type, column, parameters, default, override
 ):
     common = {"check_type": check_type, "target_column": column, "parameters": parameters}
     without_dimension = create_rule(client, database_id, **common)
-    with_dimension = create_rule(client, database_id, **common, dimension="consistency")
+    with_dimension = create_rule(client, database_id, **common, dimension=override)
 
-    assert without_dimension.status_code == 422
-    assert "należy wybrać wymiar jakości" in without_dimension.text
-    assert with_dimension.status_code == 200
+    assert without_dimension.status_code == 200
+    assert without_dimension.json()["dimension"] == default
+    assert with_dimension.json()["dimension"] == override
 
 
 def test_range_parameters_keep_open_bound(client, database_id):

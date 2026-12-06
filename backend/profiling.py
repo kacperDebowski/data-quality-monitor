@@ -19,7 +19,8 @@ TOP_VALUES = 10
 # Long values (e.g. free text) are cut, so one profile cannot grow without bounds.
 MAX_VALUE_LENGTH = 200
 
-# Types with an ordering in PostgreSQL; min/max are skipped for the rest (e.g. boolean, json).
+# Types with an ordering in PostgreSQL; min/max are skipped for the rest (e.g. boolean, json,
+# uuid: PostgreSQL 15 has no min(uuid) or max(uuid)).
 ORDERED_TYPES = NUMERIC_TYPES | {
     "text",
     "character varying",
@@ -30,7 +31,6 @@ ORDERED_TYPES = NUMERIC_TYPES | {
     "timestamp without time zone",
     "timestamp with time zone",
     "interval",
-    "uuid",
 }
 # Types without an equality operator; they are compared as text for DISTINCT and GROUP BY.
 TEXT_COMPARED_TYPES = {"json", "xml", "point", "line", "lseg", "box", "path", "polygon", "circle"}
@@ -56,9 +56,7 @@ def shorten(value: object) -> str | None:
     return text if len(text) <= MAX_VALUE_LENGTH else text[: MAX_VALUE_LENGTH - 1] + "…"
 
 
-def profile_column(
-    connection: Connection, table: SourceTable, column_name: str, row_count: int
-) -> ColumnProfile:
+def profile_column(connection: Connection, table: SourceTable, column_name: str) -> ColumnProfile:
     started = time.perf_counter()
     qualified = f"{table.schema}.{table.name}"
     data_type = table.columns[column_name]
@@ -66,12 +64,12 @@ def profile_column(
     value: ColumnElement = target.c[column_name]
     comparable = value.cast(Text) if data_type in TEXT_COMPARED_TYPES else value
 
-    aggregates = [func.count(value), func.count(comparable.distinct())]
+    aggregates = [func.count(), func.count(value), func.count(comparable.distinct())]
     if data_type in ORDERED_TYPES:
         aggregates += [func.min(value).cast(Text), func.max(value).cast(Text)]
     stats = connection.execute(select(*aggregates).select_from(target)).one()
-    non_null, distinct = stats[0], stats[1]
-    min_value, max_value = (stats[2], stats[3]) if len(stats) > 2 else (None, None)
+    row_count, non_null, distinct = stats[0], stats[1], stats[2]
+    min_value, max_value = (stats[3], stats[4]) if len(stats) > 3 else (None, None)
 
     frequency = func.count().label("count")
     as_text = comparable.cast(Text)
@@ -106,8 +104,4 @@ def profile_table(
     """Profiles every column of the table, or only the given one, in source column order."""
     with source_session(connection_uri, statement_timeout_seconds) as connection:
         target = verify_profiling_target(connection, table, column)
-        qualified = f"{target.schema}.{target.name}"
-        row_count = connection.execute(
-            select(func.count()).select_from(source_table(qualified))
-        ).scalar_one()
-        return [profile_column(connection, target, name, row_count) for name in target.columns]
+        return [profile_column(connection, target, name) for name in target.columns]

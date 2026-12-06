@@ -35,18 +35,31 @@ def test_value_within_threshold_is_not_an_outlier():
     assert result.is_outlier is False
 
 
-@pytest.mark.parametrize("value", [0.5, -0.3])
-def test_value_beyond_threshold_is_an_outlier(value):
-    result = detect(value, [0.1, 0.12, 0.08, 0.11, 0.09])
+def test_rise_beyond_threshold_is_an_outlier():
+    result = detect(0.5, [0.1, 0.12, 0.08, 0.11, 0.09])
 
-    assert abs(result.zscore) > 3
+    assert result.zscore > 3
     assert result.is_outlier is True
 
 
-def test_change_against_stable_history_is_an_outlier():
+def test_drop_below_mean_is_not_an_outlier():
+    # An improvement in quality is no alarm, however far it is from the mean.
+    result = detect(0.0, [0.1, 0.12, 0.08, 0.11, 0.09])
+
+    assert result.zscore < -3
+    assert result.is_outlier is False
+
+
+def test_rise_against_stable_history_is_an_outlier():
     result = detect(0.2, [0.0] * ZSCORE_MIN_HISTORY)
 
     assert (result.zscore, result.is_outlier, result.mean) == (None, True, 0.0)
+
+
+def test_drop_against_stable_history_is_not_an_outlier():
+    result = detect(0.0, [0.2] * ZSCORE_MIN_HISTORY)
+
+    assert (result.zscore, result.is_outlier, result.mean) == (None, False, 0.2)
 
 
 def test_unchanged_stable_history_has_zero_zscore():

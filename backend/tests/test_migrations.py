@@ -8,6 +8,7 @@ from alembic.script import ScriptDirectory
 from conftest import make_alembic_config
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.exc import DatabaseError
 
 import models
 from config import get_settings
@@ -170,6 +171,72 @@ def test_rule_fields_migration_stops_on_custom_sql_without_query(test_database_u
 
         with pytest.raises(RuntimeError, match="bez zapytania custom_sql nie spełniają"):
             command.upgrade(config, RULE_FIELDS_REVISION)
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+PROFILING_REVISION = "b4497e3e9166"
+NOTIFICATIONS_REVISION = "f594ce4bbd4b"
+
+
+def enum_exists(connection, name: str) -> bool:
+    return connection.execute(
+        text("SELECT EXISTS (SELECT 1 FROM pg_type WHERE typname = :name)"), {"name": name}
+    ).scalar_one()
+
+
+def test_notifications_migration_adds_threshold_and_events(test_database_url):
+    config = make_alembic_config(test_database_url)
+    engine = create_engine(test_database_url)
+    token = Fernet(get_settings().fernet_key).encrypt(PLAIN_URI.encode()).decode()
+    try:
+        command.downgrade(config, "base")
+        command.upgrade(config, PROFILING_REVISION)
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO database_connections (id, name, connection_uri_encrypted) "
+                    "VALUES (1, 'source', :token)"
+                ),
+                {"token": token},
+            )
+
+        command.upgrade(config, NOTIFICATIONS_REVISION)
+
+        with engine.begin() as connection:
+            assert (
+                connection.execute(
+                    text("SELECT dqs_alert_threshold FROM database_connections WHERE id = 1")
+                ).scalar_one()
+                is None
+            )
+            assert enum_exists(connection, "notificationkind")
+            connection.execute(text("UPDATE database_connections SET dqs_alert_threshold = 0.5"))
+            connection.execute(
+                text(
+                    "INSERT INTO notifications (database_id, kind, message, created_at) "
+                    "VALUES (1, 'DQS_BELOW_THRESHOLD', 'spadek', now())"
+                )
+            )
+        # pg8000 reports check violations (SQLSTATE 23514) as ProgrammingError.
+        with pytest.raises(DatabaseError, match="dqs_alert_threshold_range"):
+            with engine.begin() as connection:
+                connection.execute(
+                    text("UPDATE database_connections SET dqs_alert_threshold = 1.5")
+                )
+
+        command.downgrade(config, PROFILING_REVISION)
+
+        with engine.connect() as connection:
+            assert not enum_exists(connection, "notificationkind")
+            assert (
+                connection.execute(text("SELECT name FROM database_connections")).scalar_one()
+                == "source"
+            )
+        assert "notifications" not in inspect(engine).get_table_names()
+        columns = {column["name"] for column in inspect(engine).get_columns("database_connections")}
+        assert "dqs_alert_threshold" not in columns
     finally:
         engine.dispose()
         command.downgrade(config, "base")

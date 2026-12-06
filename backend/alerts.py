@@ -40,13 +40,14 @@ def detect(value: float, history: list[float]) -> Detection:
     mean = statistics.fmean(history)
     # Sample standard deviation: the history is a sample of the rule's typical results.
     deviation = statistics.stdev(history)
+    # Only a rise in the anomaly ratio is an outlier; an improvement in quality is no alarm.
     if deviation == 0:
         if value == mean:
             return Detection(0.0, False, mean, len(history))
-        # Any change against a perfectly stable history is an outlier; z itself is infinite.
-        return Detection(None, True, mean, len(history))
+        # Against a perfectly stable history z is infinite, so it is left empty.
+        return Detection(None, value > mean, mean, len(history))
     zscore = (value - mean) / deviation
-    return Detection(zscore, abs(zscore) > ZSCORE_THRESHOLD, mean, len(history))
+    return Detection(zscore, zscore > ZSCORE_THRESHOLD, mean, len(history))
 
 
 def previous_scored(db: Session, entry: RuleExecutionHistory, limit: int | None):
