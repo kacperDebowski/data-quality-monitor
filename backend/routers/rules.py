@@ -1,0 +1,97 @@
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import models
+import schemas
+from celery_worker import execute_validation_rule
+from database import get_db
+from dependencies import (
+    connected_source,
+    get_connection_or_404,
+    get_rule_or_404,
+    time_range_filters,
+)
+from introspection import IdentifierError, verify_rule_identifiers
+
+router = APIRouter()
+
+
+@router.post("/rules/", response_model=schemas.ValidationRuleResponse, tags=["Rules"])
+def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db)):
+    """Dodaje nową regułę walidacyjną."""
+    db_connection = get_connection_or_404(db, rule.database_id)
+    with connected_source(db_connection) as source:
+        try:
+            resolved = verify_rule_identifiers(source, rule)
+        except IdentifierError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    values = rule.model_dump()
+    # Stored schema-qualified, so the rule keeps pointing at the table that was verified.
+    values["target_table"] = resolved.target_table
+    if resolved.ref_table:
+        values["parameters"] = {**values["parameters"], "ref_table": resolved.ref_table}
+    db_rule = models.ValidationRule(**values)
+    db.add(db_rule)
+    db.commit()
+    db.refresh(db_rule)
+    return db_rule
+
+
+@router.get("/rules/", response_model=list[schemas.ValidationRuleResponse], tags=["Rules"])
+def read_rules(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
+    """Zwraca listę wszystkich skonfigurowanych reguł."""
+    return db.query(models.ValidationRule).offset(skip).limit(limit).all()
+
+
+@router.delete("/rules/{rule_id}", tags=["Rules"])
+def delete_rule(rule_id: int, db: Session = Depends(get_db)):
+    """Usuwa regułę sprawdzającą i historię jej wykonań."""
+    db_rule = get_rule_or_404(db, rule_id)
+    db.delete(db_rule)
+    db.commit()
+    return {"status": "success", "message": f"Reguła {rule_id} usunięta"}
+
+
+@router.post("/rules/{rule_id}/execute", tags=["Execution & History"])
+def run_rule_now(rule_id: int, db: Session = Depends(get_db)):
+    """Zleca natychmiastowe wykonanie reguły walidacyjnej w tle przez Celery."""
+    get_rule_or_404(db, rule_id)
+    task = execute_validation_rule.delay(rule_id, models.ExecutionTrigger.MANUAL.value)
+    return {
+        "status": "queued",
+        "message": f"Reguła {rule_id} została przekazana do wykonania w tle.",
+        "task_id": task.id,
+    }
+
+
+@router.get(
+    "/rules/{rule_id}/history",
+    response_model=list[schemas.RuleExecutionHistoryResponse],
+    tags=["Execution & History"],
+)
+def get_rule_history(
+    rule_id: int,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    date_from: datetime | None = Query(None, alias="from"),
+    date_to: datetime | None = Query(None, alias="to"),
+    db: Session = Depends(get_db),
+):
+    """Zwraca historię wykonań dla konkretnej reguły (od najnowszych)."""
+    get_rule_or_404(db, rule_id)
+    history = models.RuleExecutionHistory
+    query = (
+        select(history)
+        .where(
+            history.rule_id == rule_id,
+            *time_range_filters(history.execution_time, date_from, date_to),
+        )
+        .order_by(history.execution_time.desc(), history.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(db.scalars(query))
