@@ -10,6 +10,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -69,6 +70,9 @@ class DatabaseConnection(Base):
     created_at = Column(DateTime, default=utc_now)
 
     rules = relationship("ValidationRule", back_populates="database", cascade="all, delete-orphan")
+    dqs_snapshots = relationship(
+        "DqsSnapshot", back_populates="database", cascade="all, delete-orphan"
+    )
 
 
 class ValidationRule(Base):
@@ -126,6 +130,8 @@ class ValidationRule(Base):
 
 class RuleExecutionHistory(Base):
     __tablename__ = "rule_execution_history"
+    # Supports "latest execution per rule" lookups used by DQS and dashboards.
+    __table_args__ = (Index("ix_rule_execution_history_rule_time", "rule_id", "execution_time"),)
 
     id = Column(Integer, primary_key=True, index=True)
     rule_id = Column(Integer, ForeignKey("validation_rules.id"), nullable=False)
@@ -151,3 +157,19 @@ class RuleExecutionHistory(Base):
     error_message = Column(Text, nullable=True)
 
     rule = relationship("ValidationRule", back_populates="executions")
+
+
+class DqsSnapshot(Base):
+    """Data Quality Score of a database after a rule execution; the basis of trends (ADR-021)."""
+
+    __tablename__ = "dqs_snapshots"
+    __table_args__ = (Index("ix_dqs_snapshots_database_computed", "database_id", "computed_at"),)
+
+    id = Column(Integer, primary_key=True)
+    database_id = Column(Integer, ForeignKey("database_connections.id"), nullable=False)
+    computed_at = Column(DateTime, nullable=False, default=utc_now)
+    dqs = Column(Float, nullable=False)
+    # Score per quality dimension, keyed by QualityDimension value; only scored dimensions.
+    dimension_scores = Column(JSON, nullable=False, default=dict)
+
+    database = relationship("DatabaseConnection", back_populates="dqs_snapshots")

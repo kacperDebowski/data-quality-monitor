@@ -1,3 +1,5 @@
+import logging
+
 from celery import Celery
 
 import models
@@ -5,9 +7,11 @@ from config import get_settings
 from crypto import decrypt_connection_uri
 from database import SessionLocal
 from engine import evaluate_status, run_rule
+from quality import record_snapshot
 from source_db import describe_error
 
 REDIS_URL = get_settings().redis_url
+logger = logging.getLogger(__name__)
 
 celery_app = Celery("data_quality_tasks", broker=REDIS_URL, backend=REDIS_URL)
 
@@ -67,6 +71,14 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
         db.commit()
         db.refresh(history_entry)
 
+        # The execution is already committed; a snapshot failure must not hide its result.
+        snapshot = None
+        try:
+            snapshot = record_snapshot(db, rule.database_id)
+        except Exception:
+            db.rollback()
+            logger.exception("Nie udało się zapisać DQS dla bazy %s", rule.database_id)
+
         return {
             "rule_id": rule.id,
             "history_id": history_entry.id,
@@ -77,6 +89,7 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
             "anomaly_ratio": history_entry.anomaly_ratio,
             "duration_ms": history_entry.duration_ms,
             "error_message": history_entry.error_message,
+            "dqs": snapshot.dqs if snapshot else None,
         }
     finally:
         db.close()

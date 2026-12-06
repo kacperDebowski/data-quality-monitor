@@ -1,10 +1,13 @@
 from collections.abc import Iterator
 from contextlib import asynccontextmanager, contextmanager
+from datetime import UTC, datetime
+from typing import Literal
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -16,6 +19,13 @@ from config import get_settings
 from crypto import ConnectionUriDecryptionError, decrypt_connection_uri, encrypt_connection_uri
 from database import SessionLocal, get_db
 from introspection import IdentifierError, fetch_tables, verify_rule_identifiers
+from quality import (
+    anomalies_by_category,
+    compute_dqs,
+    quality_by,
+    scored_rules,
+    status_counts,
+)
 from source_db import SourceDatabaseError, describe_error, source_session
 
 # --- KONFIGURACJA HARMONOGRAMU (APSCHEDULER) ---
@@ -77,6 +87,22 @@ def connected_source(db_connection: models.DatabaseConnection) -> Iterator[Conne
     except (DBAPIError, SourceDatabaseError) as error:
         # The source is a separate system; its failures are reported as a bad gateway.
         raise HTTPException(status_code=502, detail=describe_error(error)) from error
+
+
+def to_naive_utc(value: datetime | None) -> datetime | None:
+    # Timestamps are stored as naive UTC; aware query parameters are converted to match.
+    if value is None or value.tzinfo is None:
+        return value
+    return value.astimezone(UTC).replace(tzinfo=None)
+
+
+def time_range_filters(column, date_from: datetime | None, date_to: datetime | None) -> list:
+    filters = []
+    if date_from is not None:
+        filters.append(column >= to_naive_utc(date_from))
+    if date_to is not None:
+        filters.append(column <= to_naive_utc(date_to))
+    return filters
 
 
 def get_connection_or_404(db: Session, connection_id: int) -> models.DatabaseConnection:
@@ -220,17 +246,146 @@ def run_rule_now(rule_id: int, db: Session = Depends(get_db)):
     response_model=list[schemas.RuleExecutionHistoryResponse],
     tags=["Execution & History"],
 )
-def get_rule_history(rule_id: int, limit: int = 50, db: Session = Depends(get_db)):
+def get_rule_history(
+    rule_id: int,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    date_from: datetime | None = Query(None, alias="from"),
+    date_to: datetime | None = Query(None, alias="to"),
+    db: Session = Depends(get_db),
+):
     """Zwraca historię wykonań dla konkretnej reguły (od najnowszych)."""
-    db_rule = db.query(models.ValidationRule).filter(models.ValidationRule.id == rule_id).first()
-    if not db_rule:
+    if not db.get(models.ValidationRule, rule_id):
         raise HTTPException(status_code=404, detail="Nie znaleziono takiej reguły")
 
-    history = (
-        db.query(models.RuleExecutionHistory)
-        .filter(models.RuleExecutionHistory.rule_id == rule_id)
-        .order_by(models.RuleExecutionHistory.execution_time.desc())
+    history = models.RuleExecutionHistory
+    query = (
+        select(history)
+        .where(
+            history.rule_id == rule_id,
+            *time_range_filters(history.execution_time, date_from, date_to),
+        )
+        .order_by(history.execution_time.desc(), history.id.desc())
         .limit(limit)
-        .all()
+        .offset(offset)
     )
-    return history
+    return list(db.scalars(query))
+
+
+# ---------------------------------------------------------
+# ENDPOINTY: DASHBOARD, DQS I LOGI WYKONAŃ (ADR-012, ADR-021)
+# ---------------------------------------------------------
+
+
+@app.get(
+    "/connections/{connection_id}/dashboard",
+    response_model=schemas.DashboardResponse,
+    tags=["Dashboard"],
+)
+def read_dashboard(connection_id: int, db: Session = Depends(get_db)):
+    """Zwraca DQS, wyniki per wymiar, liczniki statusów i rozkład kategorii błędów."""
+    get_connection_or_404(db, connection_id)
+    rules = scored_rules(db, connection_id)
+    result = compute_dqs(rules)
+    last_execution_time = db.scalar(
+        select(func.max(models.RuleExecutionHistory.execution_time))
+        .join(models.ValidationRule)
+        .where(models.ValidationRule.database_id == connection_id)
+    )
+    return schemas.DashboardResponse(
+        connection_id=connection_id,
+        dqs=result.dqs,
+        dimension_scores=result.dimension_scores,
+        rules_total=len(rules),
+        rules_scored=sum(1 for item in rules if item.execution is not None),
+        status_counts=schemas.StatusCounts(**status_counts(db, connection_id)),
+        anomalies_by_category=anomalies_by_category(rules),
+        last_execution_time=last_execution_time,
+    )
+
+
+@app.get(
+    "/connections/{connection_id}/dqs/trend",
+    response_model=list[schemas.DqsSnapshotResponse],
+    tags=["Dashboard"],
+)
+def read_dqs_trend(
+    connection_id: int,
+    date_from: datetime | None = Query(None, alias="from"),
+    date_to: datetime | None = Query(None, alias="to"),
+    db: Session = Depends(get_db),
+):
+    """Zwraca historię Data Quality Score (od najstarszych)."""
+    get_connection_or_404(db, connection_id)
+    snapshot = models.DqsSnapshot
+    query = (
+        select(snapshot)
+        .where(
+            snapshot.database_id == connection_id,
+            *time_range_filters(snapshot.computed_at, date_from, date_to),
+        )
+        .order_by(snapshot.computed_at, snapshot.id)
+    )
+    return list(db.scalars(query))
+
+
+@app.get(
+    "/connections/{connection_id}/quality",
+    response_model=list[schemas.QualityGroupResponse],
+    tags=["Dashboard"],
+)
+def read_quality(
+    connection_id: int,
+    level: Literal["table", "column"] = "table",
+    db: Session = Depends(get_db),
+):
+    """Zwraca wyniki jakości zagregowane per tabela lub per kolumna."""
+    get_connection_or_404(db, connection_id)
+    return quality_by(scored_rules(db, connection_id), level)
+
+
+@app.get(
+    "/connections/{connection_id}/executions",
+    response_model=schemas.ExecutionLogResponse,
+    tags=["Dashboard"],
+)
+def read_executions(
+    connection_id: int,
+    status: models.ExecutionStatus | None = None,
+    rule_id: int | None = None,
+    date_from: datetime | None = Query(None, alias="from"),
+    date_to: datetime | None = Query(None, alias="to"),
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Zwraca logi wykonań reguł bazy (od najnowszych) z filtrem statusu i paginacją."""
+    get_connection_or_404(db, connection_id)
+    history, rule = models.RuleExecutionHistory, models.ValidationRule
+    filters = [
+        rule.database_id == connection_id,
+        *time_range_filters(history.execution_time, date_from, date_to),
+    ]
+    if status is not None:
+        filters.append(history.status == status)
+    if rule_id is not None:
+        filters.append(history.rule_id == rule_id)
+
+    base = select(history, rule).join(rule, rule.id == history.rule_id).where(*filters)
+    total = db.scalar(select(func.count()).select_from(base.subquery()))
+    rows = db.execute(
+        base.order_by(history.execution_time.desc(), history.id.desc()).limit(limit).offset(offset)
+    ).all()
+    items = [
+        schemas.ExecutionLogEntry(
+            **schemas.RuleExecutionHistoryResponse.model_validate(execution).model_dump(),
+            rule_name=execution_rule.name,
+            rule_type=execution_rule.rule_type,
+            check_type=execution_rule.check_type,
+            dimension=execution_rule.dimension,
+            target_table=execution_rule.target_table,
+            target_column=execution_rule.target_column,
+        )
+        for execution, execution_rule in rows
+    ]
+    return schemas.ExecutionLogResponse(total=total, items=items)

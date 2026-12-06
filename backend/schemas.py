@@ -265,3 +265,60 @@ class RuleExecutionHistoryResponse(BaseModel):
     zscore: float | None = None
     is_outlier: bool = False
     error_message: str | None = None
+
+
+# --- Data Quality Score and dashboards (ADR-012, ADR-021) ---
+
+
+class StatusCounts(BaseModel):
+    success: int
+    failed: int
+    error: int
+    never_run: int
+
+
+class DashboardResponse(BaseModel):
+    connection_id: int
+    dqs: float | None = Field(None, description="Brak, gdy żadna aktywna reguła nie ma wyniku")
+    dimension_scores: dict[QualityDimension, float]
+    rules_total: int
+    rules_scored: int
+    status_counts: StatusCounts
+    anomalies_by_category: dict[str, int] = Field(
+        ..., description="Anomalie z ostatnich wyników według typu kontroli (custom_sql osobno)"
+    )
+    last_execution_time: datetime | None = None
+
+
+class DqsSnapshotResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    computed_at: datetime
+    dqs: float
+    dimension_scores: dict[QualityDimension, float]
+
+
+class QualityGroupResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    target_table: str
+    target_column: str | None = None
+    score: float | None = None
+    rules_total: int
+    rules_scored: int
+    failed_rules: int
+    anomaly_count: int
+
+
+class ExecutionLogEntry(RuleExecutionHistoryResponse):
+    rule_name: str
+    rule_type: RuleType
+    check_type: CheckType | None = None
+    dimension: QualityDimension
+    target_table: str
+    target_column: str | None = None
+
+
+class ExecutionLogResponse(BaseModel):
+    total: int
+    items: list[ExecutionLogEntry]

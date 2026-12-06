@@ -24,13 +24,15 @@ def test_single_migration_head():
     assert len(script.get_heads()) == 1
 
 
-def test_offline_upgrade_creates_all_model_tables():
+def test_offline_initial_migration_creates_base_tables():
+    # Later migrations move data and need a live connection; the full schema is compared
+    # online in test_migrations_match_models_and_downgrade_cleanly.
     buffer = io.StringIO()
 
     command.upgrade(make_alembic_config(OFFLINE_URL, buffer), INITIAL_REVISION, sql=True)
 
     sql = buffer.getvalue()
-    for table_name in models.Base.metadata.tables:
+    for table_name in ("database_connections", "validation_rules", "rule_execution_history"):
         assert f"CREATE TABLE {table_name}" in sql
 
 

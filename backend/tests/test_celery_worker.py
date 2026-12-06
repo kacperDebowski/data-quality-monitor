@@ -98,3 +98,15 @@ def test_task_records_source_error_without_result(session_factory, source_databa
         None,
         None,
     )
+
+
+def test_task_records_dqs_snapshot(session_factory, source_database_url):
+    rule_id = add_rule(session_factory, encrypt_connection_uri(source_database_url), 0.2)
+
+    result = celery_worker.execute_validation_rule.run(rule_id)
+
+    assert result["dqs"] == pytest.approx(5 / 6)
+    with session_factory() as db:
+        [snapshot] = db.query(models.DqsSnapshot).all()
+        assert snapshot.dqs == pytest.approx(5 / 6)
+        assert snapshot.dimension_scores == pytest.approx({"completeness": 5 / 6})
