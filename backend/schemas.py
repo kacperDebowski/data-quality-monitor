@@ -6,6 +6,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 from crypto import decrypt_connection_uri, mask_connection_uri
+from introspection import SourceTable
 from models import (
     CheckType,
     DatabaseConnection,
@@ -52,6 +53,46 @@ class DatabaseConnectionResponse(BaseModel):
                 decrypt_connection_uri(connection.connection_uri_encrypted)
             ),
             created_at=connection.created_at,
+        )
+
+
+# --- Source schema (introspection, ADR-016) ---
+
+
+class SourceColumnResponse(BaseModel):
+    name: str
+    data_type: str
+
+
+class SourceTableResponse(BaseModel):
+    schema_name: str
+    name: str
+    qualified_name: str = Field(..., description="Nazwa do użycia w target_table i ref_table")
+    table_type: str
+    columns: list[SourceColumnResponse]
+
+
+class SourceSchemaResponse(BaseModel):
+    connection_id: int
+    tables: list[SourceTableResponse]
+
+    @classmethod
+    def from_tables(cls, connection_id: int, tables: list[SourceTable]) -> "SourceSchemaResponse":
+        return cls(
+            connection_id=connection_id,
+            tables=[
+                SourceTableResponse(
+                    schema_name=table.schema,
+                    name=table.name,
+                    qualified_name=f"{table.schema}.{table.name}",
+                    table_type=table.table_type,
+                    columns=[
+                        SourceColumnResponse(name=name, data_type=data_type)
+                        for name, data_type in table.columns.items()
+                    ],
+                )
+                for table in tables
+            ],
         )
 
 

@@ -1,17 +1,22 @@
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
+from contextlib import asynccontextmanager, contextmanager
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 import models
 import schemas
 from celery_worker import execute_validation_rule
 from config import get_settings
-from crypto import ConnectionUriDecryptionError, encrypt_connection_uri
+from crypto import ConnectionUriDecryptionError, decrypt_connection_uri, encrypt_connection_uri
 from database import SessionLocal, get_db
+from introspection import IdentifierError, fetch_tables, verify_rule_identifiers
+from source_db import SourceDatabaseError, describe_error, source_session
 
 # --- KONFIGURACJA HARMONOGRAMU (APSCHEDULER) ---
 
@@ -63,6 +68,24 @@ def handle_decryption_error(request: Request, exc: ConnectionUriDecryptionError)
     return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
+@contextmanager
+def connected_source(db_connection: models.DatabaseConnection) -> Iterator[Connection]:
+    uri = decrypt_connection_uri(db_connection.connection_uri_encrypted)
+    try:
+        with source_session(uri) as source:
+            yield source
+    except (DBAPIError, SourceDatabaseError) as error:
+        # The source is a separate system; its failures are reported as a bad gateway.
+        raise HTTPException(status_code=502, detail=describe_error(error)) from error
+
+
+def get_connection_or_404(db: Session, connection_id: int) -> models.DatabaseConnection:
+    db_connection = db.get(models.DatabaseConnection, connection_id)
+    if not db_connection:
+        raise HTTPException(status_code=404, detail="Nie znaleziono takiego połączenia")
+    return db_connection
+
+
 # ---------------------------------------------------------
 # ENDPOINTY: ZARZĄDZANIE POŁĄCZENIAMI (DATABASE CONNECTIONS)
 # ---------------------------------------------------------
@@ -88,6 +111,19 @@ def read_connections(skip: int = 0, limit: int = 100, db: Session = Depends(get_
     """Zwraca listę wszystkich zapisanych połączeń."""
     connections = db.query(models.DatabaseConnection).offset(skip).limit(limit).all()
     return [schemas.DatabaseConnectionResponse.from_model(c) for c in connections]
+
+
+@app.get(
+    "/connections/{connection_id}/schema",
+    response_model=schemas.SourceSchemaResponse,
+    tags=["Connections"],
+)
+def read_connection_schema(connection_id: int, db: Session = Depends(get_db)):
+    """Zwraca tabele i kolumny bazy źródłowej dostępne dla konta połączenia (ADR-016)."""
+    db_connection = get_connection_or_404(db, connection_id)
+    with connected_source(db_connection) as source:
+        tables = fetch_tables(source)
+    return schemas.SourceSchemaResponse.from_tables(connection_id, tables)
 
 
 @app.delete("/connections/{connection_id}", tags=["Connections"])
@@ -122,7 +158,18 @@ def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db
     if not db_connection:
         raise HTTPException(status_code=404, detail="Baza danych o podanym ID nie istnieje")
 
-    db_rule = models.ValidationRule(**rule.model_dump())
+    with connected_source(db_connection) as source:
+        try:
+            resolved = verify_rule_identifiers(source, rule)
+        except IdentifierError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    values = rule.model_dump()
+    # Stored schema-qualified, so the rule keeps pointing at the table that was verified.
+    values["target_table"] = resolved.target_table
+    if resolved.ref_table:
+        values["parameters"] = {**values["parameters"], "ref_table": resolved.ref_table}
+    db_rule = models.ValidationRule(**values)
     db.add(db_rule)
     db.commit()
     db.refresh(db_rule)

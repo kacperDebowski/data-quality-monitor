@@ -1,22 +1,21 @@
 """Rule engine: one Strategy class per check type (ADR-012, ADR-015).
 
-Queries are built with SQLAlchemy Core: identifiers are quoted by the dialect and user-provided
-values (regex patterns, range bounds) are sent as bound parameters, never formatted into SQL.
+Queries are built with SQLAlchemy Core: identifiers are verified against the source schema and
+quoted by the dialect, and user-provided values (regex patterns, range bounds) are sent as bound
+parameters, never formatted into SQL. Execution happens in a read-only session (source_db).
 """
 
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from sqlalchemy import Text, column, create_engine, exists, func, not_, or_, select, table, text
-from sqlalchemy.engine import URL, Connection, make_url
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.pool import NullPool
+from sqlalchemy import Text, column, exists, func, not_, or_, select, table, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.sql import ColumnElement, Executable, TableClause
 
+from introspection import TableName, verify_rule_identifiers
 from models import CheckType, ExecutionStatus, RuleType, ValidationRule
-
-SOURCE_DRIVERNAME = "postgresql+pg8000"
+from source_db import source_session
 
 
 class RuleExecutionError(Exception):
@@ -35,33 +34,16 @@ class CheckResult:
         return self.anomaly_count / self.rows_scanned if self.rows_scanned else 0.0
 
 
-def normalize_source_uri(uri: str) -> URL:
-    url = make_url(uri)
-    if url.get_backend_name() != "postgresql":
-        raise RuleExecutionError("Obsługiwane są wyłącznie bazy PostgreSQL (postgresql://...).")
-    # Only pg8000 is installed (ADR-002); postgresql:// and other driver suffixes are rewritten.
-    return url.set(drivername=SOURCE_DRIVERNAME)
-
-
 def evaluate_status(anomaly_ratio: float, max_anomaly_ratio: float) -> ExecutionStatus:
     if anomaly_ratio <= max_anomaly_ratio:
         return ExecutionStatus.SUCCESS
     return ExecutionStatus.FAILED
 
 
-def describe_error(error: Exception) -> str:
-    if isinstance(error, DBAPIError):
-        details = error.orig.args[0] if error.orig is not None and error.orig.args else None
-        # pg8000 passes the server error fields as a dict; "M" is the primary message.
-        if isinstance(details, dict) and "M" in details:
-            return f"Błąd bazy źródłowej: {details['M']}"
-        return f"Błąd połączenia z bazą źródłową: {error.orig}"
-    return str(error)
-
-
 def source_table(qualified_name: str, *column_names: str) -> TableClause:
-    schema, _, name = qualified_name.rpartition(".")
-    return table(name, *(column(c) for c in column_names), schema=schema or None)
+    # Always schema-qualified, so the query hits the same table the whitelist check resolved.
+    name = TableName.parse(qualified_name)
+    return table(name.name, *(column(c) for c in column_names), schema=name.schema)
 
 
 def to_count(value: object, source: str) -> int:
@@ -177,18 +159,16 @@ def get_strategy(rule: ValidationRule) -> CheckStrategy:
     return STRATEGIES[rule.check_type]
 
 
-def run_rule(connection_uri: str, rule: ValidationRule) -> CheckResult:
+def run_rule(
+    connection_uri: str, rule: ValidationRule, statement_timeout_seconds: int | None = None
+) -> CheckResult:
     strategy = get_strategy(rule)
-    # NullPool: each run opens one short-lived connection instead of a pool per source.
-    source_engine = create_engine(normalize_source_uri(connection_uri), poolclass=NullPool)
-    try:
-        with source_engine.connect() as connection:
-            started = time.perf_counter()
-            anomaly_count = strategy.count_anomalies(connection, rule)
-            rows_scanned = strategy.count_rows(connection, rule)
-            duration_ms = round((time.perf_counter() - started) * 1000)
-    finally:
-        source_engine.dispose()
+    with source_session(connection_uri, statement_timeout_seconds) as connection:
+        verify_rule_identifiers(connection, rule)
+        started = time.perf_counter()
+        anomaly_count = strategy.count_anomalies(connection, rule)
+        rows_scanned = strategy.count_rows(connection, rule)
+        duration_ms = round((time.perf_counter() - started) * 1000)
 
     # A ratio above 1 would push the rule score below 0 (ADR-012), so it is reported as an error.
     if anomaly_count > rows_scanned:

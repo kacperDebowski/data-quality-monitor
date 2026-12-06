@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Annotated
 
 from cryptography.fernet import Fernet
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # A single .env in the repository root is shared with docker-compose.
@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     fernet_key: str
     redis_url: str = "redis://127.0.0.1:6379/0"
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+    # Server-side limit for every query sent to a source database (ADR-016).
+    source_statement_timeout_seconds: int = Field(30, gt=0)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

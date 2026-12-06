@@ -92,7 +92,7 @@ def test_task_records_source_error_without_result(session_factory, source_databa
     result = celery_worker.execute_validation_rule.run(rule_id)
 
     assert result["status"] == models.ExecutionStatus.ERROR.value
-    assert result["error_message"].startswith("Błąd bazy źródłowej:")
+    assert "dq_source.missing nie istnieje w bazie źródłowej" in result["error_message"]
     assert (result["anomaly_count"], result["rows_scanned"], result["anomaly_ratio"]) == (
         None,
         None,

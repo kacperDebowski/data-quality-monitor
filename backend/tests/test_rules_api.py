@@ -3,12 +3,12 @@ from sqlalchemy.exc import DatabaseError
 
 import models
 
-URI = "postgresql+pg8000://reader:s3cret@127.0.0.1:5433/source_db"
-
 
 @pytest.fixture
-def database_id(client):
-    response = client.post("/connections/", json={"name": "źródło", "connection_uri": URI})
+def database_id(client, source_database_url):
+    response = client.post(
+        "/connections/", json={"name": "źródło", "connection_uri": source_database_url}
+    )
     return response.json()["id"]
 
 
@@ -16,7 +16,7 @@ def rule_payload(database_id, **overrides):
     payload = {
         "database_id": database_id,
         "name": "Brakujące e-maile",
-        "target_table": "customers",
+        "target_table": "dq_source.customers",
         "target_column": "email",
         "check_type": "null_check",
     }
@@ -71,21 +71,18 @@ def test_default_dimension_can_be_overridden(client, database_id):
 
 
 @pytest.mark.parametrize(
-    ("check_type", "parameters"),
+    ("check_type", "column", "parameters"),
     [
-        ("range", {"min": 0, "max": 150}),
-        ("foreign_key", {"ref_table": "countries", "ref_column": "code"}),
+        ("range", "age", {"min": 0, "max": 150}),
+        ("foreign_key", "country_code", {"ref_table": "dq_source.countries", "ref_column": "code"}),
     ],
 )
 def test_range_and_foreign_key_require_explicit_dimension(
-    client, database_id, check_type, parameters
+    client, database_id, check_type, column, parameters
 ):
-    without_dimension = create_rule(
-        client, database_id, check_type=check_type, parameters=parameters
-    )
-    with_dimension = create_rule(
-        client, database_id, check_type=check_type, parameters=parameters, dimension="consistency"
-    )
+    common = {"check_type": check_type, "target_column": column, "parameters": parameters}
+    without_dimension = create_rule(client, database_id, **common)
+    with_dimension = create_rule(client, database_id, **common, dimension="consistency")
 
     assert without_dimension.status_code == 422
     assert "należy wybrać wymiar jakości" in without_dimension.text
@@ -94,7 +91,12 @@ def test_range_and_foreign_key_require_explicit_dimension(
 
 def test_range_parameters_keep_open_bound(client, database_id):
     response = create_rule(
-        client, database_id, check_type="range", parameters={"min": 18}, dimension="consistency"
+        client,
+        database_id,
+        check_type="range",
+        target_column="age",
+        parameters={"min": 18},
+        dimension="consistency",
     )
 
     assert response.json()["parameters"] == {"min": 18, "max": None}
@@ -107,7 +109,7 @@ def test_range_parameters_keep_open_bound(client, database_id):
         ("regex", {"pattern": "x", "flags": "i"}, "flags: niedozwolone pole"),
         ("range", {}, "co najmniej jednej granicy"),
         ("range", {"min": 10, "max": 1}, "nie może być większa"),
-        ("foreign_key", {"ref_table": "countries"}, "ref_column: pole wymagane"),
+        ("foreign_key", {"ref_table": "dq_source.countries"}, "ref_column: pole wymagane"),
         ("null_check", {"pattern": "x"}, "pattern: niedozwolone pole"),
     ],
 )
@@ -247,3 +249,65 @@ def test_database_rejects_built_in_rule_without_check_type(database_id, session_
         # pg8000 reports check violations (SQLSTATE 23514) as ProgrammingError, not IntegrityError.
         with pytest.raises(DatabaseError, match="ck_validation_rules_type_consistency"):
             db.commit()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"target_table": "dq_source.missing"}, "Tabela dq_source.missing nie istnieje"),
+        ({"target_table": "missing"}, "Tabela public.missing nie istnieje"),
+        ({"target_column": "missing"}, "Kolumna missing nie istnieje w tabeli dq_source.customers"),
+        (
+            {"check_type": "range", "parameters": {"min": 0}, "dimension": "consistency"},
+            "wymaga kolumny liczbowej, a kolumna email ma typ text",
+        ),
+        (
+            {
+                "check_type": "foreign_key",
+                "dimension": "consistency",
+                "parameters": {"ref_table": "dq_source.countries", "ref_column": "missing"},
+            },
+            "Kolumna missing nie istnieje w tabeli dq_source.countries",
+        ),
+        (
+            {
+                "check_type": "foreign_key",
+                "dimension": "consistency",
+                "parameters": {"ref_table": "dq_source.missing", "ref_column": "code"},
+            },
+            "Tabela dq_source.missing nie istnieje",
+        ),
+    ],
+)
+def test_identifiers_must_exist_in_source(client, database_id, overrides, message):
+    response = create_rule(client, database_id, **overrides)
+
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+
+
+def test_identifier_injection_is_rejected(client, database_id):
+    response = create_rule(client, database_id, target_column='email" IS NULL OR 1=1 --')
+
+    assert response.status_code == 422
+    assert "nie istnieje" in response.json()["detail"]
+
+
+def test_custom_sql_target_table_must_exist(client, database_id):
+    response = create_rule(
+        client, database_id, **custom_sql_payload(), target_table="dq_source.missing"
+    )
+
+    assert response.status_code == 422
+
+
+def test_unreachable_source_returns_bad_gateway(client):
+    database_id = client.post(
+        "/connections/",
+        json={"name": "nieosiągalna", "connection_uri": "postgresql://u:p@127.0.0.1:1/db"},
+    ).json()["id"]
+
+    response = create_rule(client, database_id)
+
+    assert response.status_code == 502
+    assert response.json()["detail"].startswith("Błąd połączenia z bazą źródłową")

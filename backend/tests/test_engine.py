@@ -4,13 +4,13 @@ from sqlalchemy.dialects import postgresql
 from engine import (
     CheckResult,
     RuleExecutionError,
-    describe_error,
     evaluate_status,
     get_strategy,
-    normalize_source_uri,
     run_rule,
 )
+from introspection import IdentifierError, TableName
 from models import CheckType, ExecutionStatus, QualityDimension, RuleType, ValidationRule
+from source_db import SourceDatabaseError, describe_error, normalize_source_uri
 
 CUSTOMERS = "dq_source.customers"
 
@@ -111,8 +111,31 @@ def test_identifiers_are_quoted_not_injected():
     assert '"email"" IS NULL OR 1=1 --"' in sql
 
 
-def test_missing_table_is_reported_in_polish(source_database_url):
-    rule = built_in_rule(CheckType.NULL_CHECK, table="dq_source.missing")
+@pytest.mark.parametrize(
+    ("rule", "message"),
+    [
+        (built_in_rule(CheckType.NULL_CHECK, table="dq_source.missing"), "Tabela dq_source"),
+        (built_in_rule(CheckType.NULL_CHECK, column="missing"), "Kolumna missing"),
+        (built_in_rule(CheckType.RANGE, parameters={"min": 0}), "wymaga kolumny liczbowej"),
+        (
+            built_in_rule(
+                CheckType.FOREIGN_KEY,
+                "country_code",
+                {"ref_table": "dq_source.countries", "ref_column": "missing"},
+            ),
+            "Kolumna missing",
+        ),
+    ],
+    ids=["table", "column", "range-type", "reference-column"],
+)
+def test_identifiers_are_checked_before_query(source_database_url, rule, message):
+    # Rules may outlive schema changes in the source, so the engine checks again at run time.
+    with pytest.raises(IdentifierError, match=message):
+        run_rule(source_database_url, rule)
+
+
+def test_source_sql_error_is_reported_without_sqlalchemy_dump(source_database_url):
+    rule = custom_sql_rule("SELECT COUNT(*) FROM dq_source.missing")
 
     with pytest.raises(Exception) as error:
         run_rule(source_database_url, rule)
@@ -121,6 +144,39 @@ def test_missing_table_is_reported_in_polish(source_database_url):
     assert message.startswith("Błąd bazy źródłowej:")
     assert "missing" in message
     assert "[SQL:" not in message
+
+
+@pytest.mark.parametrize(
+    "custom_sql",
+    [
+        "WITH removed AS (DELETE FROM dq_source.countries RETURNING 1) "
+        "SELECT COUNT(*) FROM removed",
+        "SELECT 0; DELETE FROM dq_source.countries",
+        "SET TRANSACTION READ WRITE",
+    ],
+    ids=["writing-cte", "multiple-statements", "switch-to-read-write"],
+)
+def test_custom_sql_cannot_modify_source(source_database_url, custom_sql):
+    with pytest.raises(Exception) as error:
+        run_rule(source_database_url, custom_sql_rule(custom_sql))
+
+    assert "Błąd bazy źródłowej" in describe_error(error.value)
+    count_rule = custom_sql_rule("SELECT COUNT(*) FROM dq_source.countries")
+    assert run_rule(source_database_url, count_rule).anomaly_count == 2
+
+
+def test_statement_timeout_stops_long_query(source_database_url):
+    rule = custom_sql_rule("SELECT COUNT(*) FROM pg_sleep(3)")
+
+    with pytest.raises(Exception) as error:
+        run_rule(source_database_url, rule, statement_timeout_seconds=1)
+
+    assert "statement timeout" in describe_error(error.value)
+
+
+def test_unqualified_table_name_resolves_to_public_schema():
+    assert TableName.parse("customers") == TableName("public", "customers")
+    assert TableName.parse("dq_source.customers").qualified == "dq_source.customers"
 
 
 @pytest.mark.parametrize(
@@ -158,7 +214,7 @@ def test_source_uri_is_normalized_to_pg8000(uri):
 
 
 def test_non_postgresql_uri_is_rejected():
-    with pytest.raises(RuleExecutionError, match="PostgreSQL"):
+    with pytest.raises(SourceDatabaseError, match="PostgreSQL"):
         normalize_source_uri("mysql://u:p@127.0.0.1/db")
 
 

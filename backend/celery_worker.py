@@ -4,7 +4,8 @@ import models
 from config import get_settings
 from crypto import decrypt_connection_uri
 from database import SessionLocal
-from engine import describe_error, evaluate_status, run_rule
+from engine import evaluate_status, run_rule
+from source_db import describe_error
 
 REDIS_URL = get_settings().redis_url
 
