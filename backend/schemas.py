@@ -428,3 +428,41 @@ class ExecutionLogEntry(RuleExecutionHistoryResponse):
 class ExecutionLogResponse(BaseModel):
     total: int
     items: list[ExecutionLogEntry]
+
+
+# --- Data profiling (ADR-008, ADR-038) ---
+
+
+class ProfilingRequest(BaseModel):
+    table: str = Field(..., min_length=1, max_length=255, examples=["public.customers"])
+    column: str | None = Field(
+        None, max_length=100, description="Brak oznacza profilowanie wszystkich kolumn tabeli"
+    )
+
+
+class ProfilingQueuedResponse(BaseModel):
+    status: str = "queued"
+    task_id: str
+    target_table: str
+    target_column: str | None = None
+
+
+class ValueFrequency(BaseModel):
+    value: str
+    count: int
+
+
+class ProfilingResultResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    target_table: str
+    target_column: str
+    profiled_at: datetime
+    row_count: int
+    null_count: int
+    distinct_count: int
+    min_value: str | None = None
+    max_value: str | None = None
+    value_distribution: list[ValueFrequency]
+    duration_ms: int

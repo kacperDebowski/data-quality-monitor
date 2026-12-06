@@ -141,6 +141,8 @@ RULE_EDITORS = [
     ("delete", "/rules/999"),
     ("post", "/rules/999/execute"),
     ("get", "/connections/999/schema"),
+    ("post", "/connections/999/profiling"),
+    ("get", "/connections/999/profiling"),
 ]
 EVERYONE = [
     ("get", "/connections/"),

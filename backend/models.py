@@ -92,6 +92,9 @@ class DatabaseConnection(Base):
     dqs_snapshots = relationship(
         "DqsSnapshot", back_populates="database", cascade="all, delete-orphan"
     )
+    profiling_results = relationship(
+        "ProfilingResult", back_populates="database", cascade="all, delete-orphan"
+    )
 
 
 class ValidationRule(Base):
@@ -192,3 +195,37 @@ class DqsSnapshot(Base):
     dimension_scores = Column(JSON, nullable=False, default=dict)
 
     database = relationship("DatabaseConnection", back_populates="dqs_snapshots")
+
+
+class ProfilingResult(Base):
+    """Statistics of one source column from a profiling run (ADR-008, ADR-038)."""
+
+    __tablename__ = "profiling_results"
+    # Supports "latest result per column" lookups.
+    __table_args__ = (
+        Index(
+            "ix_profiling_results_lookup",
+            "database_id",
+            "target_table",
+            "target_column",
+            "profiled_at",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    database_id = Column(Integer, ForeignKey("database_connections.id"), nullable=False)
+    target_table = Column(String(255), nullable=False)
+    target_column = Column(String(100), nullable=False)
+    profiled_at = Column(DateTime, nullable=False, default=utc_now)
+
+    row_count = Column(Integer, nullable=False)
+    null_count = Column(Integer, nullable=False)
+    distinct_count = Column(Integer, nullable=False)
+    # Text representations; NULL for types without an ordering (e.g. boolean, json).
+    min_value = Column(Text, nullable=True)
+    max_value = Column(Text, nullable=True)
+    # Most frequent non-NULL values: [{"value": "...", "count": n}, ...].
+    value_distribution = Column(JSON, nullable=False, default=list)
+    duration_ms = Column(Integer, nullable=False)
+
+    database = relationship("DatabaseConnection", back_populates="profiling_results")

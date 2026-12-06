@@ -119,3 +119,14 @@ def verify_rule_identifiers(connection: Connection, rule: Any) -> ResolvedIdenti
             ref_table=f"{reference.schema}.{reference.name}",
         )
     return resolved
+
+
+def verify_profiling_target(
+    connection: Connection, table: str, column: str | None = None
+) -> SourceTable:
+    """Returns the table limited to the profiled columns; every identifier is whitelisted."""
+    target = _require_table(connection, table)
+    if column is not None:
+        data_type = _require_column(target, column)
+        return SourceTable(target.schema, target.name, target.table_type, {column: data_type})
+    return target

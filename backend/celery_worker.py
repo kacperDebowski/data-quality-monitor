@@ -9,6 +9,7 @@ from config import get_settings
 from crypto import decrypt_connection_uri
 from database import SessionLocal
 from engine import evaluate_status, run_rule
+from profiling import profile_table
 from quality import record_snapshot
 from source_db import describe_error
 
@@ -145,6 +146,50 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
             "duration_ms": history_entry.duration_ms,
             "error_message": history_entry.error_message,
             "dqs": snapshot.dqs if snapshot else None,
+        }
+    finally:
+        db.close()
+
+
+@celery_app.task(name="profile_source_table")
+def profile_source_table(database_id: int, table: str, column: str | None = None):
+    """Profiles a source table (or one column) and stores one result per column."""
+    db = SessionLocal()
+    try:
+        connection = db.get(models.DatabaseConnection, database_id)
+        if not connection:
+            return {"status": "error", "message": f"Połączenie o ID {database_id} nie istnieje."}
+        try:
+            # Decrypted inside the try block, like rule executions, so a wrong key is reported.
+            connection_uri = decrypt_connection_uri(connection.connection_uri_encrypted)
+            profiles = profile_table(connection_uri, table, column)
+        except Exception as error:
+            # The model has no status field, so a failed run leaves no rows and is only logged.
+            logger.warning("Profiling of %s on database %s failed: %s", table, database_id, error)
+            return {"status": "error", "message": describe_error(error)}
+
+        profiled_at = models.utc_now()
+        db.add_all(
+            models.ProfilingResult(
+                database_id=database_id,
+                profiled_at=profiled_at,
+                target_table=profile.target_table,
+                target_column=profile.target_column,
+                row_count=profile.row_count,
+                null_count=profile.null_count,
+                distinct_count=profile.distinct_count,
+                min_value=profile.min_value,
+                max_value=profile.max_value,
+                value_distribution=profile.value_distribution,
+                duration_ms=profile.duration_ms,
+            )
+            for profile in profiles
+        )
+        db.commit()
+        return {
+            "status": "success",
+            "target_table": profiles[0].target_table if profiles else table,
+            "columns": [profile.target_column for profile in profiles],
         }
     finally:
         db.close()
