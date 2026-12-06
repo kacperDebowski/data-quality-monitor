@@ -133,6 +133,7 @@ ADMIN_ONLY = [
     ("get", "/users/"),
     ("post", "/users/"),
     ("patch", "/users/999"),
+    ("patch", "/connections/999"),
 ]
 RULE_EDITORS = [
     ("post", "/connections/999/test"),
@@ -143,6 +144,7 @@ RULE_EDITORS = [
     ("get", "/connections/999/schema"),
     ("post", "/connections/999/profiling"),
     ("get", "/connections/999/profiling"),
+    ("post", "/notifications/999/ack"),
 ]
 EVERYONE = [
     ("get", "/connections/"),
@@ -155,6 +157,7 @@ EVERYONE = [
     ("get", "/connections/999/quality"),
     ("get", "/connections/999/executions"),
     ("get", "/auth/me"),
+    ("get", "/notifications/"),
 ]
 
 

@@ -5,6 +5,7 @@ from celery import Celery
 from sqlalchemy import or_, select
 
 import models
+from alerts import latest_dqs, notify_dqs, notify_execution
 from config import get_settings
 from crypto import decrypt_connection_uri
 from database import SessionLocal
@@ -127,10 +128,22 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
         db.commit()
         db.refresh(history_entry)
 
-        # The execution is already committed; a snapshot failure must not hide its result.
+        # The execution is already committed; failures of the steps below are logged and must
+        # not hide its result.
+        notifications = []
+        try:
+            notifications = notify_execution(db, rule, history_entry)
+        except Exception:
+            db.rollback()
+            logger.exception("Failed to evaluate alerts for execution %s", history_entry.id)
+
         snapshot = None
         try:
+            previous_dqs = latest_dqs(db, rule.database_id)
             snapshot = record_snapshot(db, rule.database_id)
+            if snapshot:
+                dqs_alert = notify_dqs(db, rule.database, snapshot, previous_dqs)
+                notifications += [dqs_alert] if dqs_alert else []
         except Exception:
             db.rollback()
             logger.exception("Failed to record DQS snapshot for database %s", rule.database_id)
@@ -145,7 +158,10 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
             "anomaly_ratio": history_entry.anomaly_ratio,
             "duration_ms": history_entry.duration_ms,
             "error_message": history_entry.error_message,
+            "zscore": history_entry.zscore,
+            "is_outlier": history_entry.is_outlier,
             "dqs": snapshot.dqs if snapshot else None,
+            "notifications": [notification.kind.value for notification in notifications],
         }
     finally:
         db.close()

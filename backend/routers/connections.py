@@ -36,6 +36,7 @@ def create_connection(connection: schemas.DatabaseConnectionCreate, db: Session 
     db_connection = models.DatabaseConnection(
         name=connection.name,
         connection_uri_encrypted=encrypt_connection_uri(connection.connection_uri),
+        dqs_alert_threshold=connection.dqs_alert_threshold,
     )
     db.add(db_connection)
     db.commit()
@@ -60,6 +61,24 @@ def read_connections(skip: int = 0, limit: int = 100, db: Session = Depends(get_
 def read_connection(connection_id: int, db: Session = Depends(get_db)):
     """Zwraca szczegóły połączenia z zamaskowanym hasłem."""
     return schemas.DatabaseConnectionResponse.from_model(get_connection_or_404(db, connection_id))
+
+
+@router.patch(
+    "/connections/{connection_id}",
+    response_model=schemas.DatabaseConnectionResponse,
+    tags=["Connections"],
+    dependencies=[admin_only],
+)
+def update_connection(
+    connection_id: int, changes: schemas.DatabaseConnectionUpdate, db: Session = Depends(get_db)
+):
+    """Zmienia nazwę połączenia lub próg alertu DQS (null wyłącza alert)."""
+    db_connection = get_connection_or_404(db, connection_id)
+    for field, value in changes.model_dump(exclude_unset=True).items():
+        setattr(db_connection, field, value)
+    db.commit()
+    db.refresh(db_connection)
+    return schemas.DatabaseConnectionResponse.from_model(db_connection)
 
 
 @router.post(

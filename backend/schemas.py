@@ -13,6 +13,7 @@ from models import (
     DatabaseConnection,
     ExecutionStatus,
     ExecutionTrigger,
+    NotificationKind,
     QualityDimension,
     RuleType,
     UserRole,
@@ -78,6 +79,12 @@ class DatabaseConnectionCreate(BaseModel):
     connection_uri: str = Field(
         ..., examples=["postgresql://readonly:secret@127.0.0.1:5433/source_db"]
     )
+    dqs_alert_threshold: float | None = Field(
+        None,
+        ge=0,
+        le=1,
+        description="Spadek DQS poniżej tej wartości tworzy powiadomienie; null wyłącza alert",
+    )
 
     @field_validator("connection_uri")
     @classmethod
@@ -92,10 +99,36 @@ class DatabaseConnectionCreate(BaseModel):
         return value
 
 
+class DatabaseConnectionUpdate(BaseModel):
+    """Partial update; omitted fields keep their values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(None, min_length=1, max_length=100)
+    dqs_alert_threshold: float | None = Field(
+        None,
+        ge=0,
+        le=1,
+        description="Spadek DQS poniżej tej wartości tworzy powiadomienie; null wyłącza alert",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_uri_change(cls, data: Any) -> Any:
+        # Rules and their history describe the source they were verified against (ADR-010).
+        if isinstance(data, dict) and "connection_uri" in data:
+            raise ValueError(
+                "Nie można zmienić pola connection_uri. Aby monitorować inną bazę, "
+                "dodaj nowe połączenie."
+            )
+        return data
+
+
 class DatabaseConnectionResponse(BaseModel):
     id: int
     name: str
     connection_uri: str = Field(..., description="URI z zamaskowanym hasłem")
+    dqs_alert_threshold: float | None = None
     created_at: datetime
 
     @classmethod
@@ -106,6 +139,7 @@ class DatabaseConnectionResponse(BaseModel):
             connection_uri=mask_connection_uri(
                 decrypt_connection_uri(connection.connection_uri_encrypted)
             ),
+            dqs_alert_threshold=connection.dqs_alert_threshold,
             created_at=connection.created_at,
         )
 
@@ -466,3 +500,18 @@ class ProfilingResultResponse(BaseModel):
     max_value: str | None = None
     value_distribution: list[ValueFrequency]
     duration_ms: int
+
+
+# --- Notifications (ADR-025, ADR-039) ---
+
+
+class NotificationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    database_id: int
+    rule_id: int | None = None
+    kind: NotificationKind
+    message: str
+    created_at: datetime
+    acknowledged_at: datetime | None = None

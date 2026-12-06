@@ -60,6 +60,12 @@ class ExecutionTrigger(enum.Enum):
     SCHEDULED = "scheduled"
 
 
+class NotificationKind(enum.Enum):
+    DQS_BELOW_THRESHOLD = "dqs_below_threshold"
+    RULE_FAILED = "rule_failed"
+    STATISTICAL_OUTLIER = "statistical_outlier"
+
+
 # Working role set (ADR-026); the final set is an open decision.
 class UserRole(enum.Enum):
     ADMIN = "admin"  # users, connections and rules
@@ -86,6 +92,8 @@ class DatabaseConnection(Base):
     name = Column(String(100), nullable=False)
     # Fernet ciphertext of the source URI (ADR-017); use crypto.decrypt_connection_uri to read it.
     connection_uri_encrypted = Column(Text, nullable=False)
+    # DQS below this value raises DQS_BELOW_THRESHOLD; NULL disables the alert (ADR-039).
+    dqs_alert_threshold = Column(Float, nullable=True)
     created_at = Column(DateTime, default=utc_now)
 
     rules = relationship("ValidationRule", back_populates="database", cascade="all, delete-orphan")
@@ -94,6 +102,17 @@ class DatabaseConnection(Base):
     )
     profiling_results = relationship(
         "ProfilingResult", back_populates="database", cascade="all, delete-orphan"
+    )
+    notifications = relationship(
+        "Notification", back_populates="database", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "dqs_alert_threshold IS NULL OR "
+            "(dqs_alert_threshold >= 0 AND dqs_alert_threshold <= 1)",
+            name="ck_database_connections_dqs_alert_threshold_range",
+        ),
     )
 
 
@@ -147,6 +166,9 @@ class ValidationRule(Base):
     database = relationship("DatabaseConnection", back_populates="rules")
     executions = relationship(
         "RuleExecutionHistory", back_populates="rule", cascade="all, delete-orphan"
+    )
+    notifications = relationship(
+        "Notification", back_populates="rule", cascade="all, delete-orphan"
     )
 
 
@@ -229,3 +251,22 @@ class ProfilingResult(Base):
     duration_ms = Column(Integer, nullable=False)
 
     database = relationship("DatabaseConnection", back_populates="profiling_results")
+
+
+class Notification(Base):
+    """Notification event for data stewards; delivery outside the app is open (ADR-025)."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_database_created", "database_id", "created_at"),)
+
+    id = Column(Integer, primary_key=True)
+    database_id = Column(Integer, ForeignKey("database_connections.id"), nullable=False)
+    # NULL for database-level events such as DQS_BELOW_THRESHOLD.
+    rule_id = Column(Integer, ForeignKey("validation_rules.id"), nullable=True)
+    kind = Column(Enum(NotificationKind), nullable=False)
+    message = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    acknowledged_at = Column(DateTime, nullable=True)
+
+    database = relationship("DatabaseConnection", back_populates="notifications")
+    rule = relationship("ValidationRule", back_populates="notifications")
