@@ -1,14 +1,16 @@
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 import models
 import schemas
 from celery_worker import execute_validation_rule
 from config import get_settings
+from crypto import ConnectionUriDecryptionError, encrypt_connection_uri
 from database import SessionLocal, get_db
 
 # --- KONFIGURACJA HARMONOGRAMU (APSCHEDULER) ---
@@ -55,6 +57,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.exception_handler(ConnectionUriDecryptionError)
+def handle_decryption_error(request: Request, exc: ConnectionUriDecryptionError) -> JSONResponse:
+    return JSONResponse(status_code=500, content={"detail": str(exc)})
+
+
 # ---------------------------------------------------------
 # ENDPOINTY: ZARZĄDZANIE POŁĄCZENIAMI (DATABASE CONNECTIONS)
 # ---------------------------------------------------------
@@ -63,11 +71,14 @@ app.add_middleware(
 @app.post("/connections/", response_model=schemas.DatabaseConnectionResponse, tags=["Connections"])
 def create_connection(connection: schemas.DatabaseConnectionCreate, db: Session = Depends(get_db)):
     """Dodaje nowe połączenie do bazy danych."""
-    db_connection = models.DatabaseConnection(**connection.model_dump())
+    db_connection = models.DatabaseConnection(
+        name=connection.name,
+        connection_uri_encrypted=encrypt_connection_uri(connection.connection_uri),
+    )
     db.add(db_connection)
     db.commit()
     db.refresh(db_connection)
-    return db_connection
+    return schemas.DatabaseConnectionResponse.from_model(db_connection)
 
 
 @app.get(
@@ -75,7 +86,8 @@ def create_connection(connection: schemas.DatabaseConnectionCreate, db: Session 
 )
 def read_connections(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
     """Zwraca listę wszystkich zapisanych połączeń."""
-    return db.query(models.DatabaseConnection).offset(skip).limit(limit).all()
+    connections = db.query(models.DatabaseConnection).offset(skip).limit(limit).all()
+    return [schemas.DatabaseConnectionResponse.from_model(c) for c in connections]
 
 
 @app.delete("/connections/{connection_id}", tags=["Connections"])

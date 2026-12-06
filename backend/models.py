@@ -30,7 +30,8 @@ class DatabaseConnection(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)  # Np. "Baza Produkcyjna - ERP"
-    connection_uri = Column(String(255), nullable=False)  # Np. postgresql://user:pass@host/db
+    # Fernet ciphertext of the source URI (ADR-017); use crypto.decrypt_connection_uri to read it.
+    connection_uri_encrypted = Column(Text, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relacja: Jedna baza może mieć wiele podpiętych reguł sprawdzających

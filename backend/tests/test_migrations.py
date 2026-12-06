@@ -1,37 +1,24 @@
 import io
-import os
-from pathlib import Path
 
-import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from dotenv import dotenv_values
-from sqlalchemy import create_engine, inspect
-from sqlalchemy.engine import make_url
+from conftest import make_alembic_config
+from cryptography.fernet import Fernet
+from sqlalchemy import create_engine, inspect, text
 
 import models
-from config import ENV_FILE
+from config import get_settings
 
-ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 OFFLINE_URL = "postgresql+pg8000://offline:offline@127.0.0.1:5433/offline"
-
-
-def alembic_config(url: str, output_buffer: io.StringIO | None = None) -> Config:
-    config = Config(str(ALEMBIC_INI), output_buffer=output_buffer)
-    # ConfigParser interpolation treats "%" as special (e.g. URL-encoded passwords).
-    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    return config
-
-
-def get_test_database_url() -> str | None:
-    return os.environ.get("TEST_DATABASE_URL") or dotenv_values(ENV_FILE).get("TEST_DATABASE_URL")
+INITIAL_REVISION = "b63035917731"
+ENCRYPTION_REVISION = "0dafe3cfe84e"
+PLAIN_URI = "postgresql://reader:s3cret@127.0.0.1:5433/source_db"
 
 
 def test_single_migration_head():
-    script = ScriptDirectory.from_config(alembic_config(OFFLINE_URL))
+    script = ScriptDirectory.from_config(make_alembic_config(OFFLINE_URL))
 
     assert len(script.get_heads()) == 1
 
@@ -39,26 +26,15 @@ def test_single_migration_head():
 def test_offline_upgrade_creates_all_model_tables():
     buffer = io.StringIO()
 
-    command.upgrade(alembic_config(OFFLINE_URL, buffer), "head", sql=True)
+    command.upgrade(make_alembic_config(OFFLINE_URL, buffer), INITIAL_REVISION, sql=True)
 
     sql = buffer.getvalue()
     for table_name in models.Base.metadata.tables:
         assert f"CREATE TABLE {table_name}" in sql
 
 
-@pytest.fixture
-def test_database_url():
-    url = get_test_database_url()
-    if not url:
-        pytest.skip("TEST_DATABASE_URL is not set")
-    # Guard against pointing the destructive downgrade at a non-test database.
-    if not make_url(url).database.endswith("_test"):
-        pytest.fail("TEST_DATABASE_URL must point to a database whose name ends with '_test'")
-    return url
-
-
 def test_migrations_match_models_and_downgrade_cleanly(test_database_url):
-    config = alembic_config(test_database_url)
+    config = make_alembic_config(test_database_url)
     engine = create_engine(test_database_url)
     try:
         command.downgrade(config, "base")
@@ -76,3 +52,37 @@ def test_migrations_match_models_and_downgrade_cleanly(test_database_url):
         assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
     finally:
         engine.dispose()
+
+
+def test_connection_uri_encryption_migration_preserves_data(test_database_url):
+    config = make_alembic_config(test_database_url)
+    engine = create_engine(test_database_url)
+    fernet = Fernet(get_settings().fernet_key)
+    try:
+        command.downgrade(config, "base")
+        command.upgrade(config, INITIAL_REVISION)
+        with engine.begin() as connection:
+            connection.execute(
+                text("INSERT INTO database_connections (name, connection_uri) VALUES (:n, :u)"),
+                {"n": "source", "u": PLAIN_URI},
+            )
+
+        command.upgrade(config, ENCRYPTION_REVISION)
+
+        with engine.connect() as connection:
+            token = connection.execute(
+                text("SELECT connection_uri_encrypted FROM database_connections")
+            ).scalar_one()
+        assert "s3cret" not in token
+        assert fernet.decrypt(token.encode()).decode() == PLAIN_URI
+
+        command.downgrade(config, INITIAL_REVISION)
+
+        with engine.connect() as connection:
+            restored = connection.execute(
+                text("SELECT connection_uri FROM database_connections")
+            ).scalar_one()
+        assert restored == PLAIN_URI
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")

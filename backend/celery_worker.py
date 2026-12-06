@@ -4,6 +4,7 @@ from celery import Celery
 
 import models
 from config import get_settings
+from crypto import decrypt_connection_uri
 from database import SessionLocal
 from engine import build_validation_query, run_validation_query
 
@@ -33,10 +34,10 @@ def execute_validation_rule(rule_id: int):
         if not rule:
             return {"status": "error", "message": f"Reguła o ID {rule_id} nie istnieje."}
 
-        connection_uri = rule.database.connection_uri
-
         # 2. Budujemy i wykonujemy zapytanie SQL
         try:
+            # Decrypted inside the try block so that a wrong FERNET_KEY is recorded as ERROR.
+            connection_uri = decrypt_connection_uri(rule.database.connection_uri_encrypted)
             query = build_validation_query(rule)
             invalid_records_count = run_validation_query(connection_uri, query)
 

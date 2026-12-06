@@ -1,29 +1,50 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
-from models import ExecutionStatus, RuleType  # <-- Zaktualizowany import o ExecutionStatus
+from crypto import decrypt_connection_uri, mask_connection_uri
+from models import DatabaseConnection, ExecutionStatus, RuleType
 
 # --- Schematy dla Połączeń z Bazą (Database Connection) ---
 
 
-class DatabaseConnectionBase(BaseModel):
-    name: str = Field(..., example="Hurtownia Produkcyjna - Snowflake")
+class DatabaseConnectionCreate(BaseModel):
+    name: str = Field(..., examples=["Hurtownia produkcyjna"])
     connection_uri: str = Field(
-        ..., example="postgresql://admin:adminpassword@localhost:5432/data_quality_db"
+        ..., examples=["postgresql://readonly:secret@127.0.0.1:5433/source_db"]
     )
 
+    @field_validator("connection_uri")
+    @classmethod
+    def validate_connection_uri(cls, value: str) -> str:
+        try:
+            url = make_url(value)
+        except ArgumentError:
+            raise ValueError("Nieprawidłowy format adresu URI połączenia.") from None
+        # Only PostgreSQL sources are supported (ADR-015).
+        if url.get_backend_name() != "postgresql":
+            raise ValueError("Obsługiwane są wyłącznie bazy PostgreSQL (postgresql://...).")
+        return value
 
-class DatabaseConnectionCreate(DatabaseConnectionBase):
-    pass
 
-
-class DatabaseConnectionResponse(DatabaseConnectionBase):
+class DatabaseConnectionResponse(BaseModel):
     id: int
+    name: str
+    connection_uri: str = Field(..., description="URI z zamaskowanym hasłem")
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    @classmethod
+    def from_model(cls, connection: DatabaseConnection) -> "DatabaseConnectionResponse":
+        return cls(
+            id=connection.id,
+            name=connection.name,
+            connection_uri=mask_connection_uri(
+                decrypt_connection_uri(connection.connection_uri_encrypted)
+            ),
+            created_at=connection.created_at,
+        )
 
 
 # --- Schematy dla Reguł Walidacyjnych (Validation Rule) ---
