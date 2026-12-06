@@ -11,15 +11,22 @@ from database import get_db
 from dependencies import (
     connected_source,
     get_connection_or_404,
+    get_current_user,
     get_rule_or_404,
+    rule_editors,
     time_range_filters,
 )
 from introspection import IdentifierError, TableName, verify_rule_identifiers
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
-@router.post("/rules/", response_model=schemas.ValidationRuleResponse, tags=["Rules"])
+@router.post(
+    "/rules/",
+    response_model=schemas.ValidationRuleResponse,
+    tags=["Rules"],
+    dependencies=[rule_editors],
+)
 def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db)):
     """Dodaje nową regułę walidacyjną."""
     db_connection = get_connection_or_404(db, rule.database_id)
@@ -76,7 +83,12 @@ def read_rule(rule_id: int, db: Session = Depends(get_db)):
     return get_rule_or_404(db, rule_id)
 
 
-@router.patch("/rules/{rule_id}", response_model=schemas.ValidationRuleResponse, tags=["Rules"])
+@router.patch(
+    "/rules/{rule_id}",
+    response_model=schemas.ValidationRuleResponse,
+    tags=["Rules"],
+    dependencies=[rule_editors],
+)
 def update_rule(rule_id: int, changes: schemas.ValidationRuleUpdate, db: Session = Depends(get_db)):
     """Zmienia ustawienia reguły: nazwę, opis, wymiar, próg, wagę, harmonogram i aktywność."""
     db_rule = get_rule_or_404(db, rule_id)
@@ -91,7 +103,7 @@ def update_rule(rule_id: int, changes: schemas.ValidationRuleUpdate, db: Session
     return db_rule
 
 
-@router.delete("/rules/{rule_id}", tags=["Rules"])
+@router.delete("/rules/{rule_id}", tags=["Rules"], dependencies=[rule_editors])
 def delete_rule(rule_id: int, db: Session = Depends(get_db)):
     """Usuwa regułę sprawdzającą i historię jej wykonań."""
     db_rule = get_rule_or_404(db, rule_id)
@@ -100,7 +112,7 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db)):
     return {"status": "success", "message": f"Reguła {rule_id} usunięta"}
 
 
-@router.post("/rules/{rule_id}/execute", tags=["Execution & History"])
+@router.post("/rules/{rule_id}/execute", tags=["Execution & History"], dependencies=[rule_editors])
 def run_rule_now(rule_id: int, db: Session = Depends(get_db)):
     """Zleca natychmiastowe wykonanie reguły walidacyjnej w tle przez Celery."""
     get_rule_or_404(db, rule_id)

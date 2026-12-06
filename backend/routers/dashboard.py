@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 import models
 import schemas
 from database import get_db
-from dependencies import get_connection_or_404, time_range_filters
+from dependencies import get_connection_or_404, get_current_user, time_range_filters
 from quality import (
     anomalies_by_category,
     compute_dqs,
@@ -17,7 +17,7 @@ from quality import (
     status_counts,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 @router.get(

@@ -51,3 +51,19 @@ def test_settings_read_from_env_file(monkeypatch, tmp_path):
     settings = Settings(_env_file=env_file)
 
     assert settings.database_url == DB_URL
+
+
+def test_short_jwt_secret_is_rejected(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", DB_URL)
+    monkeypatch.setenv("JWT_SECRET_KEY", "za-krotki")
+
+    with pytest.raises(ValidationError, match="co najmniej 32 znaki"):
+        Settings(_env_file=None)
+
+
+def test_missing_jwt_secret_is_rejected(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", DB_URL)
+    monkeypatch.delenv("JWT_SECRET_KEY")
+
+    with pytest.raises(ValidationError, match="jwt_secret_key"):
+        Settings(_env_file=None)

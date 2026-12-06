@@ -1,15 +1,53 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
+from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 import models
 from crypto import decrypt_connection_uri
+from database import get_db
+from security import InvalidTokenError, decode_access_token
 from source_db import SourceDatabaseError, describe_error, source_session
+
+# auto_error is off so that a missing token gets the same Polish 401 as an invalid one.
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
+
+
+def get_current_user(
+    token: str | None = Depends(oauth2_scheme), db: Session = Depends(get_db)
+) -> models.User:
+    user = None
+    if token:
+        try:
+            user = db.get(models.User, decode_access_token(token))
+        except InvalidTokenError:
+            pass
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=401,
+            detail="Wymagane zalogowanie (brak, nieprawidłowy lub wygasły token).",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+def require_roles(*roles: models.UserRole) -> Callable[..., models.User]:
+    def check_role(user: models.User = Depends(get_current_user)) -> models.User:
+        if user.role not in roles:
+            raise HTTPException(status_code=403, detail="Brak uprawnień do tej operacji.")
+        return user
+
+    return check_role
+
+
+# Permission sets of the working roles (ADR-026, ADR-037).
+admin_only = Depends(require_roles(models.UserRole.ADMIN))
+rule_editors = Depends(require_roles(models.UserRole.ADMIN, models.UserRole.STEWARD))
 
 
 @contextmanager

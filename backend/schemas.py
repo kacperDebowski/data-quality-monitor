@@ -1,5 +1,6 @@
+import re
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy.engine import make_url
@@ -14,7 +15,60 @@ from models import (
     ExecutionTrigger,
     QualityDimension,
     RuleType,
+    UserRole,
 )
+
+# --- Users and authentication (ADR-018, ADR-026) ---
+
+# Deliberately simple: delivery is not verified, so a full RFC 5322 parser adds nothing.
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def normalize_email(value: str) -> str:
+    email = value.strip().lower()
+    if not EMAIL_PATTERN.match(email):
+        raise ValueError("Nieprawidłowy adres e-mail.")
+    return email
+
+
+Password = Annotated[str, Field(min_length=8, max_length=128)]
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class UserCreate(BaseModel):
+    email: str = Field(..., max_length=255, examples=["steward@example.com"])
+    password: Password
+    role: UserRole
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return normalize_email(value)
+
+
+class UserUpdate(BaseModel):
+    """Partial update; omitted fields keep their values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: UserRole = None
+    is_active: bool = None
+    password: Password = None
+
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    role: UserRole
+    is_active: bool
+    created_at: datetime
+
 
 # --- Database connections ---
 
@@ -161,7 +215,7 @@ POLISH_ERROR_MESSAGES = {
 }
 
 
-def _describe_errors(error: ValidationError) -> str:
+def describe_validation_errors(error: ValidationError) -> str:
     parts = []
     for item in error.errors():
         if item["type"] == "value_error":
@@ -179,7 +233,7 @@ def validate_rule_parameters(check_type: CheckType, parameters: dict[str, Any]) 
     except ValidationError as error:
         raise ValueError(
             f"Nieprawidłowe parametry dla typu kontroli {check_type.value}: "
-            f"{_describe_errors(error)}"
+            f"{describe_validation_errors(error)}"
         ) from None
     return validated.model_dump()
 

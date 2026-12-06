@@ -9,6 +9,7 @@ from cryptography.fernet import Fernet
 os.environ.setdefault("DATABASE_URL", "postgresql+pg8000://test:test@127.0.0.1:5433/test_db")
 os.environ.setdefault("CORS_ORIGINS", "http://localhost:5173")
 os.environ.setdefault("FERNET_KEY", Fernet.generate_key().decode())
+os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-with-at-least-32-characters")
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
@@ -22,7 +23,13 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from config import ENV_FILE  # noqa: E402
 
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
-APP_TABLES = ("rule_execution_history", "validation_rules", "database_connections")
+APP_TABLES = (
+    "rule_execution_history",
+    "validation_rules",
+    "database_connections",
+    "users",
+)
+TEST_PASSWORD = "haslo-testowe"
 
 
 def make_alembic_config(url: str, output_buffer: io.StringIO | None = None) -> Config:
@@ -61,10 +68,45 @@ def session_factory(migrated_engine):
         connection.execute(text(f"TRUNCATE {', '.join(APP_TABLES)} RESTART IDENTITY CASCADE"))
 
 
+@pytest.fixture(scope="session")
+def test_password() -> str:
+    return TEST_PASSWORD
+
+
+@pytest.fixture(scope="session")
+def test_password_hash() -> str:
+    from security import hash_password
+
+    # Argon2 is deliberately slow, so the hash is computed once per test session.
+    return hash_password(TEST_PASSWORD)
+
+
 @pytest.fixture
-def client(session_factory):
+def add_user(session_factory, test_password_hash):
+    import models
+
+    def add(role, email: str | None = None, is_active: bool = True):
+        role = models.UserRole(role) if isinstance(role, str) else role
+        with session_factory() as db:
+            user = models.User(
+                email=email or f"{role.value}@example.com",
+                password_hash=test_password_hash,
+                role=role,
+                is_active=is_active,
+            )
+            db.add(user)
+            db.commit()
+            return user.id
+
+    return add
+
+
+@pytest.fixture
+def client_as(session_factory, add_user):
+    """Builds clients logged in with the given role; None gives an anonymous client."""
     from database import get_db
     from main import app
+    from security import create_access_token
 
     def override_get_db():
         db = session_factory()
@@ -74,8 +116,20 @@ def client(session_factory):
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    yield TestClient(app)
+
+    def make(role=None):
+        if role is None:
+            return TestClient(app)
+        token = create_access_token(add_user(role))
+        return TestClient(app, headers={"Authorization": f"Bearer {token}"})
+
+    yield make
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(client_as):
+    return client_as("admin")
 
 
 SOURCE_SCHEMA = "dq_source"

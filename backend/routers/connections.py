@@ -9,18 +9,27 @@ import models
 import schemas
 from crypto import decrypt_connection_uri, encrypt_connection_uri
 from database import get_db
-from dependencies import connected_source, get_connection_or_404
+from dependencies import (
+    admin_only,
+    connected_source,
+    get_connection_or_404,
+    get_current_user,
+    rule_editors,
+)
 from introspection import fetch_tables
 from source_db import SourceDatabaseError, describe_error, source_session
 
 # Shorter than the rule statement_timeout, so an unreachable host does not block the UI for long.
 CONNECTION_TEST_TIMEOUT_SECONDS = 5
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 @router.post(
-    "/connections/", response_model=schemas.DatabaseConnectionResponse, tags=["Connections"]
+    "/connections/",
+    response_model=schemas.DatabaseConnectionResponse,
+    tags=["Connections"],
+    dependencies=[admin_only],
 )
 def create_connection(connection: schemas.DatabaseConnectionCreate, db: Session = Depends(get_db)):
     """Dodaje nowe połączenie do bazy danych."""
@@ -57,6 +66,7 @@ def read_connection(connection_id: int, db: Session = Depends(get_db)):
     "/connections/{connection_id}/test",
     response_model=schemas.ConnectionTestResponse,
     tags=["Connections"],
+    dependencies=[rule_editors],
 )
 def check_connection(connection_id: int, db: Session = Depends(get_db)):
     """Sprawdza, czy baza źródłowa jest dostępna; niedostępność to wynik testu, nie błąd."""
@@ -83,6 +93,8 @@ def check_connection(connection_id: int, db: Session = Depends(get_db)):
     "/connections/{connection_id}/schema",
     response_model=schemas.SourceSchemaResponse,
     tags=["Connections"],
+    # Connects to the source and reveals its structure, so it is not an ordinary read.
+    dependencies=[rule_editors],
 )
 def read_connection_schema(connection_id: int, db: Session = Depends(get_db)):
     """Zwraca tabele i kolumny bazy źródłowej dostępne dla konta połączenia (ADR-016)."""
@@ -92,7 +104,7 @@ def read_connection_schema(connection_id: int, db: Session = Depends(get_db)):
     return schemas.SourceSchemaResponse.from_tables(connection_id, tables)
 
 
-@router.delete("/connections/{connection_id}", tags=["Connections"])
+@router.delete("/connections/{connection_id}", tags=["Connections"], dependencies=[admin_only])
 def delete_connection(connection_id: int, db: Session = Depends(get_db)):
     """Usuwa połączenie wraz z przypisanymi regułami."""
     db_connection = get_connection_or_404(db, connection_id)

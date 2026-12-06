@@ -60,6 +60,25 @@ class ExecutionTrigger(enum.Enum):
     SCHEDULED = "scheduled"
 
 
+# Working role set (ADR-026); the final set is an open decision.
+class UserRole(enum.Enum):
+    ADMIN = "admin"  # users, connections and rules
+    STEWARD = "steward"  # rules and their execution
+    VIEWER = "viewer"  # read-only access
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    # Stored lower-cased by the API, so the unique index is effectively case-insensitive.
+    email = Column(String(255), nullable=False, unique=True)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(Enum(UserRole), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+
+
 class DatabaseConnection(Base):
     __tablename__ = "database_connections"
 

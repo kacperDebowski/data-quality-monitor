@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 
 from config import get_settings
 from crypto import ConnectionUriDecryptionError
-from routers import connections, dashboard, rules
+from routers import auth, connections, dashboard, rules, users
 
 # Scheduling runs in Celery Beat, not in the API process (ADR-014, ADR-024).
 app = FastAPI(
@@ -26,6 +26,8 @@ def handle_decryption_error(request: Request, exc: ConnectionUriDecryptionError)
     return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
+app.include_router(auth.router)
+app.include_router(users.router)
 app.include_router(connections.router)
 app.include_router(rules.router)
 app.include_router(dashboard.router)
