@@ -3,11 +3,11 @@ from datetime import datetime
 from celery import Celery
 
 import models
+from config import get_settings
 from database import SessionLocal
 from engine import build_validation_query, run_validation_query
 
-# Konfiguracja Celery z wykorzystaniem Redisa jako brokera i backendu wyników
-REDIS_URL = "redis://localhost:6379/0"
+REDIS_URL = get_settings().redis_url
 
 celery_app = Celery("data_quality_tasks", broker=REDIS_URL, backend=REDIS_URL)
 

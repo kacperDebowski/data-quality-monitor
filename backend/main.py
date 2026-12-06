@@ -2,16 +2,14 @@ from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
 import models
 import schemas
 from celery_worker import execute_validation_rule
+from config import get_settings
 from database import SessionLocal, engine, get_db
-
-# Tworzenie tabel w bazie PostgreSQL
-models.Base.metadata.create_all(bind=engine)
-
 
 # --- KONFIGURACJA HARMONOGRAMU (APSCHEDULER) ---
 
@@ -37,7 +35,9 @@ scheduler.add_job(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startujemy harmonogram przy włączeniu serwera FastAPI
+    # Runs at startup instead of import time, so importing the app does not require a database.
+    # To be replaced by Alembic migrations (ADR-013).
+    models.Base.metadata.create_all(bind=engine)
     scheduler.start()
     yield
     # Zatrzymujemy harmonogram przy wyłączeniu serwera
@@ -49,6 +49,13 @@ app = FastAPI(
     description="API do zarządzania regułami jakości danych (Praca Inżynierska)",
     version="1.0.0",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().cors_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # ---------------------------------------------------------
