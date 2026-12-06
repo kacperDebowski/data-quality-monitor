@@ -72,7 +72,7 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
             snapshot = record_snapshot(db, rule.database_id)
         except Exception:
             db.rollback()
-            logger.exception("Nie udało się zapisać DQS dla bazy %s", rule.database_id)
+            logger.exception("Failed to record DQS snapshot for database %s", rule.database_id)
 
         return {
             "rule_id": rule.id,
