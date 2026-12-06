@@ -9,7 +9,7 @@ import models
 import schemas
 from celery_worker import execute_validation_rule
 from config import get_settings
-from database import SessionLocal, engine, get_db
+from database import SessionLocal, get_db
 
 # --- KONFIGURACJA HARMONOGRAMU (APSCHEDULER) ---
 
@@ -35,9 +35,6 @@ scheduler.add_job(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Runs at startup instead of import time, so importing the app does not require a database.
-    # To be replaced by Alembic migrations (ADR-013).
-    models.Base.metadata.create_all(bind=engine)
     scheduler.start()
     yield
     # Zatrzymujemy harmonogram przy wyłączeniu serwera
