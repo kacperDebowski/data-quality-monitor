@@ -1,16 +1,22 @@
-from pydantic import BaseModel, Field
-from typing import Optional
 from datetime import datetime
-from models import RuleType, ExecutionStatus # <-- Zaktualizowany import o ExecutionStatus
+
+from pydantic import BaseModel, Field
+
+from models import ExecutionStatus, RuleType  # <-- Zaktualizowany import o ExecutionStatus
 
 # --- Schematy dla Połączeń z Bazą (Database Connection) ---
 
+
 class DatabaseConnectionBase(BaseModel):
     name: str = Field(..., example="Hurtownia Produkcyjna - Snowflake")
-    connection_uri: str = Field(..., example="postgresql://admin:adminpassword@localhost:5432/data_quality_db")
+    connection_uri: str = Field(
+        ..., example="postgresql://admin:adminpassword@localhost:5432/data_quality_db"
+    )
+
 
 class DatabaseConnectionCreate(DatabaseConnectionBase):
     pass
+
 
 class DatabaseConnectionResponse(DatabaseConnectionBase):
     id: int
@@ -22,17 +28,20 @@ class DatabaseConnectionResponse(DatabaseConnectionBase):
 
 # --- Schematy dla Reguł Walidacyjnych (Validation Rule) ---
 
+
 class ValidationRuleBase(BaseModel):
     database_id: int
     name: str = Field(..., example="Sprawdzenie pustych opisów reguł")
-    description: Optional[str] = None
+    description: str | None = None
     rule_type: RuleType = RuleType.BUILT_IN
     target_table: str = Field(..., example="validation_rules")
-    target_column: Optional[str] = Field(None, example="description")
-    custom_sql: Optional[str] = None
+    target_column: str | None = Field(None, example="description")
+    custom_sql: str | None = None
+
 
 class ValidationRuleCreate(ValidationRuleBase):
     pass
+
 
 class ValidationRuleResponse(ValidationRuleBase):
     id: int
@@ -44,13 +53,14 @@ class ValidationRuleResponse(ValidationRuleBase):
 
 # --- NOWE: Schematy dla Historii Wykonań (Rule Execution History) ---
 
+
 class RuleExecutionHistoryResponse(BaseModel):
     id: int
     rule_id: int
     execution_time: datetime
     status: ExecutionStatus
-    result_value: Optional[int] = None
-    error_message: Optional[str] = None
+    result_value: int | None = None
+    error_message: str | None = None
 
     class Config:
         from_attributes = True

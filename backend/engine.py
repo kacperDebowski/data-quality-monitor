@@ -1,5 +1,7 @@
 from sqlalchemy import create_engine, text
-from models import ValidationRule, RuleType
+
+from models import RuleType, ValidationRule
+
 
 def build_validation_query(rule: ValidationRule) -> str:
     """Buduje zapytanie SQL na podstawie konfiguracji reguły."""
@@ -11,7 +13,7 @@ def build_validation_query(rule: ValidationRule) -> str:
     # Dla reguły BUILT_IN domyślnie sprawdzamy kompletność (liczbę wartości NULL w kolumnie)
     if not rule.target_column:
         raise ValueError("Reguła BUILT_IN wymaga podania docelowej kolumny (target_column).")
-        
+
     return f"SELECT COUNT(*) FROM {rule.target_table} WHERE {rule.target_column} IS NULL;"
 
 

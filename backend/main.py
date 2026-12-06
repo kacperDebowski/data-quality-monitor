@@ -1,19 +1,20 @@
-from fastapi import FastAPI, Depends, HTTPException
-from sqlalchemy.orm import Session
-from typing import List
 from contextlib import asynccontextmanager
+
 from apscheduler.schedulers.background import BackgroundScheduler
+from fastapi import Depends, FastAPI, HTTPException
+from sqlalchemy.orm import Session
 
 import models
 import schemas
-from database import engine, SessionLocal, get_db
 from celery_worker import execute_validation_rule
+from database import SessionLocal, engine, get_db
 
 # Tworzenie tabel w bazie PostgreSQL
 models.Base.metadata.create_all(bind=engine)
 
 
 # --- KONFIGURACJA HARMONOGRAMU (APSCHEDULER) ---
+
 
 def trigger_scheduled_rules():
     """Funkcja wywoływana cyklicznie przez APScheduler – zleca wykonanie wszystkich reguł."""
@@ -26,9 +27,13 @@ def trigger_scheduled_rules():
     finally:
         db.close()
 
+
 scheduler = BackgroundScheduler()
 # Ustawiamy cykliczne uruchamianie wszystkich reguł co 5 minut
-scheduler.add_job(trigger_scheduled_rules, "interval", minutes=5, id="run_all_rules_job", replace_existing=True)
+scheduler.add_job(
+    trigger_scheduled_rules, "interval", minutes=5, id="run_all_rules_job", replace_existing=True
+)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -43,12 +48,13 @@ app = FastAPI(
     title="Data Quality Monitor API",
     description="API do zarządzania regułami jakości danych (Praca Inżynierska)",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 
 # ---------------------------------------------------------
 # ENDPOINTY: ZARZĄDZANIE POŁĄCZENIAMI (DATABASE CONNECTIONS)
 # ---------------------------------------------------------
+
 
 @app.post("/connections/", response_model=schemas.DatabaseConnectionResponse, tags=["Connections"])
 def create_connection(connection: schemas.DatabaseConnectionCreate, db: Session = Depends(get_db)):
@@ -59,18 +65,26 @@ def create_connection(connection: schemas.DatabaseConnectionCreate, db: Session 
     db.refresh(db_connection)
     return db_connection
 
-@app.get("/connections/", response_model=List[schemas.DatabaseConnectionResponse], tags=["Connections"])
+
+@app.get(
+    "/connections/", response_model=list[schemas.DatabaseConnectionResponse], tags=["Connections"]
+)
 def read_connections(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
     """Zwraca listę wszystkich zapisanych połączeń."""
     return db.query(models.DatabaseConnection).offset(skip).limit(limit).all()
 
+
 @app.delete("/connections/{connection_id}", tags=["Connections"])
 def delete_connection(connection_id: int, db: Session = Depends(get_db)):
     """Usuwa połączenie wraz z przypisanymi regułami."""
-    db_connection = db.query(models.DatabaseConnection).filter(models.DatabaseConnection.id == connection_id).first()
+    db_connection = (
+        db.query(models.DatabaseConnection)
+        .filter(models.DatabaseConnection.id == connection_id)
+        .first()
+    )
     if not db_connection:
         raise HTTPException(status_code=404, detail="Nie znaleziono takiego połączenia")
-    
+
     db.delete(db_connection)
     db.commit()
     return {"status": "success", "message": f"Połączenie {connection_id} usunięte"}
@@ -80,10 +94,15 @@ def delete_connection(connection_id: int, db: Session = Depends(get_db)):
 # ENDPOINTY: ZARZĄDZANIE REGUŁAMI (VALIDATION RULES)
 # ---------------------------------------------------------
 
+
 @app.post("/rules/", response_model=schemas.ValidationRuleResponse, tags=["Rules"])
 def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db)):
     """Dodaje nową regułę walidacyjną."""
-    db_connection = db.query(models.DatabaseConnection).filter(models.DatabaseConnection.id == rule.database_id).first()
+    db_connection = (
+        db.query(models.DatabaseConnection)
+        .filter(models.DatabaseConnection.id == rule.database_id)
+        .first()
+    )
     if not db_connection:
         raise HTTPException(status_code=404, detail="Baza danych o podanym ID nie istnieje")
 
@@ -93,10 +112,12 @@ def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db
     db.refresh(db_rule)
     return db_rule
 
-@app.get("/rules/", response_model=List[schemas.ValidationRuleResponse], tags=["Rules"])
+
+@app.get("/rules/", response_model=list[schemas.ValidationRuleResponse], tags=["Rules"])
 def read_rules(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
     """Zwraca listę wszystkich skonfigurowanych reguł."""
     return db.query(models.ValidationRule).offset(skip).limit(limit).all()
+
 
 @app.delete("/rules/{rule_id}", tags=["Rules"])
 def delete_rule(rule_id: int, db: Session = Depends(get_db)):
@@ -104,7 +125,7 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db)):
     db_rule = db.query(models.ValidationRule).filter(models.ValidationRule.id == rule_id).first()
     if not db_rule:
         raise HTTPException(status_code=404, detail="Nie znaleziono takiej reguły")
-    
+
     db.delete(db_rule)
     db.commit()
     return {"status": "success", "message": f"Reguła {rule_id} usunięta"}
@@ -113,6 +134,7 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------
 # NOWE ENDPOINTY (FAZA 2): WYKONYWANIE REGUŁ I HISTORIA
 # ---------------------------------------------------------
+
 
 @app.post("/rules/{rule_id}/execute", tags=["Execution & History"])
 def run_rule_now(rule_id: int, db: Session = Depends(get_db)):
@@ -126,10 +148,15 @@ def run_rule_now(rule_id: int, db: Session = Depends(get_db)):
     return {
         "status": "queued",
         "message": f"Reguła {rule_id} została przekazana do wykonania w tle.",
-        "task_id": task.id
+        "task_id": task.id,
     }
 
-@app.get("/rules/{rule_id}/history", response_model=List[schemas.RuleExecutionHistoryResponse], tags=["Execution & History"])
+
+@app.get(
+    "/rules/{rule_id}/history",
+    response_model=list[schemas.RuleExecutionHistoryResponse],
+    tags=["Execution & History"],
+)
 def get_rule_history(rule_id: int, limit: int = 50, db: Session = Depends(get_db)):
     """Zwraca historię wykonań dla konkretnej reguły (od najnowszych)."""
     db_rule = db.query(models.ValidationRule).filter(models.ValidationRule.id == rule_id).first()

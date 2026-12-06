@@ -1,18 +1,15 @@
-from celery import Celery
 from datetime import datetime
 
-from database import SessionLocal
+from celery import Celery
+
 import models
+from database import SessionLocal
 from engine import build_validation_query, run_validation_query
 
 # Konfiguracja Celery z wykorzystaniem Redisa jako brokera i backendu wyników
 REDIS_URL = "redis://localhost:6379/0"
 
-celery_app = Celery(
-    "data_quality_tasks",
-    broker=REDIS_URL,
-    backend=REDIS_URL
-)
+celery_app = Celery("data_quality_tasks", broker=REDIS_URL, backend=REDIS_URL)
 
 celery_app.conf.update(
     task_serializer="json",
@@ -21,6 +18,7 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
 )
+
 
 @celery_app.task(name="execute_validation_rule")
 def execute_validation_rule(rule_id: int):
@@ -44,8 +42,8 @@ def execute_validation_rule(rule_id: int):
 
             # Jeśli znaleziono 0 błędów -> SUCCESS, jeśli > 0 błędów -> FAILED
             status = (
-                models.ExecutionStatus.SUCCESS 
-                if invalid_records_count == 0 
+                models.ExecutionStatus.SUCCESS
+                if invalid_records_count == 0
                 else models.ExecutionStatus.FAILED
             )
 
@@ -54,7 +52,7 @@ def execute_validation_rule(rule_id: int):
                 execution_time=datetime.utcnow(),
                 status=status,
                 result_value=invalid_records_count,
-                error_message=None
+                error_message=None,
             )
 
         except Exception as query_error:
@@ -64,7 +62,7 @@ def execute_validation_rule(rule_id: int):
                 execution_time=datetime.utcnow(),
                 status=models.ExecutionStatus.ERROR,
                 result_value=None,
-                error_message=str(query_error)
+                error_message=str(query_error),
             )
 
         # 3. Zapisujemy wynik w historii
@@ -77,7 +75,7 @@ def execute_validation_rule(rule_id: int):
             "history_id": history_entry.id,
             "status": history_entry.status.value,
             "result_value": history_entry.result_value,
-            "error_message": history_entry.error_message
+            "error_message": history_entry.error_message,
         }
     finally:
         db.close()
