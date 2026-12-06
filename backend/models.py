@@ -1,5 +1,5 @@
 import enum
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
@@ -18,6 +18,12 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from database import Base
+
+
+def utc_now() -> datetime:
+    # Columns are TIMESTAMP WITHOUT TIME ZONE holding UTC, so the tzinfo is dropped.
+    return datetime.now(UTC).replace(tzinfo=None)
+
 
 # Enum columns store member names (e.g. BUILT_IN) in PostgreSQL; the API exposes member values.
 
@@ -60,7 +66,7 @@ class DatabaseConnection(Base):
     name = Column(String(100), nullable=False)
     # Fernet ciphertext of the source URI (ADR-017); use crypto.decrypt_connection_uri to read it.
     connection_uri_encrypted = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     rules = relationship("ValidationRule", back_populates="database", cascade="all, delete-orphan")
 
@@ -110,7 +116,7 @@ class ValidationRule(Base):
     is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     next_run_at = Column(DateTime, nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     database = relationship("DatabaseConnection", back_populates="rules")
     executions = relationship(
@@ -124,7 +130,7 @@ class RuleExecutionHistory(Base):
     id = Column(Integer, primary_key=True, index=True)
     rule_id = Column(Integer, ForeignKey("validation_rules.id"), nullable=False)
 
-    execution_time = Column(DateTime, default=datetime.utcnow)
+    execution_time = Column(DateTime, default=utc_now)
     status = Column(Enum(ExecutionStatus), nullable=False)
     trigger = Column(
         Enum(ExecutionTrigger),

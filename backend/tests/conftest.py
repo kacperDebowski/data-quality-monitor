@@ -76,3 +76,37 @@ def client(session_factory):
     app.dependency_overrides[get_db] = override_get_db
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+SOURCE_SCHEMA = "dq_source"
+# Known defects: email NULL x1, duplicate copies x2, bad format x1; age outside 0..150 x2;
+# country_code without a match in countries x1. Six rows in total.
+SOURCE_FIXTURE_SQL = f"""
+CREATE SCHEMA {SOURCE_SCHEMA};
+CREATE TABLE {SOURCE_SCHEMA}.countries (code text PRIMARY KEY);
+INSERT INTO {SOURCE_SCHEMA}.countries VALUES ('PL'), ('DE');
+CREATE TABLE {SOURCE_SCHEMA}.customers (
+    id serial PRIMARY KEY, email text, age integer, country_code text
+);
+INSERT INTO {SOURCE_SCHEMA}.customers (email, age, country_code) VALUES
+    ('a@x.pl', 30, 'PL'),
+    ('a@x.pl', 40, 'DE'),
+    ('a@x.pl', NULL, 'XX'),
+    ('b@x.pl', 200, 'PL'),
+    (NULL, -1, NULL),
+    ('brak-malpy', 25, 'PL');
+"""
+
+
+@pytest.fixture(scope="session")
+def source_database_url(test_database_url):
+    """The test database doubles as a source database with a dedicated schema."""
+    engine = create_engine(test_database_url)
+    with engine.begin() as connection:
+        connection.execute(text(f"DROP SCHEMA IF EXISTS {SOURCE_SCHEMA} CASCADE"))
+        for statement in filter(str.strip, SOURCE_FIXTURE_SQL.split(";")):
+            connection.execute(text(statement))
+    yield test_database_url
+    with engine.begin() as connection:
+        connection.execute(text(f"DROP SCHEMA {SOURCE_SCHEMA} CASCADE"))
+    engine.dispose()

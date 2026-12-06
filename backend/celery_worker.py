@@ -1,12 +1,10 @@
-from datetime import datetime
-
 from celery import Celery
 
 import models
 from config import get_settings
 from crypto import decrypt_connection_uri
 from database import SessionLocal
-from engine import build_validation_query, run_validation_query
+from engine import describe_error, evaluate_status, run_rule
 
 REDIS_URL = get_settings().redis_url
 
@@ -37,38 +35,30 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
         # Celery serializes arguments as JSON, so the trigger arrives as the enum value.
         execution_trigger = models.ExecutionTrigger(trigger)
 
-        # 2. Budujemy i wykonujemy zapytanie SQL
+        execution_time = models.utc_now()
         try:
             # Decrypted inside the try block so that a wrong FERNET_KEY is recorded as ERROR.
             connection_uri = decrypt_connection_uri(rule.database.connection_uri_encrypted)
-            query = build_validation_query(rule)
-            invalid_records_count = run_validation_query(connection_uri, query)
-
-            # Jeśli znaleziono 0 błędów -> SUCCESS, jeśli > 0 błędów -> FAILED
-            status = (
-                models.ExecutionStatus.SUCCESS
-                if invalid_records_count == 0
-                else models.ExecutionStatus.FAILED
-            )
-
+            result = run_rule(connection_uri, rule)
             history_entry = models.RuleExecutionHistory(
                 rule_id=rule.id,
-                execution_time=datetime.utcnow(),
-                status=status,
+                execution_time=execution_time,
+                status=evaluate_status(result.anomaly_ratio, rule.max_anomaly_ratio),
                 trigger=execution_trigger,
-                anomaly_count=invalid_records_count,
-                error_message=None,
+                anomaly_count=result.anomaly_count,
+                rows_scanned=result.rows_scanned,
+                duration_ms=result.duration_ms,
+                anomaly_ratio=result.anomaly_ratio,
             )
-
-        except Exception as query_error:
-            # Jeśli np. tabela nie istnieje, jest błąd składni SQL lub baza docelowa nie odpowiada
+        except Exception as error:
+            # Any failure (missing table, SQL error, unreachable source) is stored, not raised,
+            # so the history shows why the rule could not be evaluated.
             history_entry = models.RuleExecutionHistory(
                 rule_id=rule.id,
-                execution_time=datetime.utcnow(),
+                execution_time=execution_time,
                 status=models.ExecutionStatus.ERROR,
                 trigger=execution_trigger,
-                anomaly_count=None,
-                error_message=str(query_error),
+                error_message=describe_error(error),
             )
 
         # 3. Zapisujemy wynik w historii
@@ -82,6 +72,9 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
             "status": history_entry.status.value,
             "trigger": history_entry.trigger.value,
             "anomaly_count": history_entry.anomaly_count,
+            "rows_scanned": history_entry.rows_scanned,
+            "anomaly_ratio": history_entry.anomaly_ratio,
+            "duration_ms": history_entry.duration_ms,
             "error_message": history_entry.error_message,
         }
     finally:
