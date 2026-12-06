@@ -56,6 +56,14 @@ class DatabaseConnectionResponse(BaseModel):
         )
 
 
+class ConnectionTestResponse(BaseModel):
+    connection_id: int
+    ok: bool
+    message: str
+    server_version: str | None = None
+    duration_ms: int | None = None
+
+
 # --- Source schema (introspection, ADR-016) ---
 
 

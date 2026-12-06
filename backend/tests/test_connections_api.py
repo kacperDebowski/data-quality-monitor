@@ -1,4 +1,5 @@
 from cryptography.fernet import Fernet
+from sqlalchemy.engine import make_url
 
 import models
 from crypto import decrypt_connection_uri
@@ -67,3 +68,66 @@ def test_delete_connection(client):
     assert client.delete(f"/connections/{connection_id}").status_code == 200
     assert client.get("/connections/").json() == []
     assert client.delete(f"/connections/{connection_id}").status_code == 404
+
+
+def test_read_connection_returns_masked_uri(client):
+    connection_id = create_connection(client).json()["id"]
+
+    response = client.get(f"/connections/{connection_id}")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == connection_id
+    assert response.json()["connection_uri"] == MASKED_URI
+    assert "s3cret" not in response.text
+
+
+def test_read_unknown_connection_returns_404(client):
+    response = client.get("/connections/999")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Nie znaleziono takiego połączenia"
+
+
+def test_connection_test_succeeds_for_reachable_source(client, source_database_url):
+    connection_id = create_connection(client, uri=source_database_url).json()["id"]
+
+    response = client.post(f"/connections/{connection_id}/test")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    assert body["connection_id"] == connection_id
+    assert body["message"] == "Połączenie z bazą źródłową działa."
+    assert body["server_version"].startswith("15")
+    assert body["duration_ms"] >= 0
+
+
+def test_connection_test_reports_unreachable_source(client):
+    connection_id = create_connection(client, uri="postgresql://u:s3cret@127.0.0.1:1/db").json()[
+        "id"
+    ]
+
+    response = client.post(f"/connections/{connection_id}/test")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert body["message"].startswith("Błąd połączenia z bazą źródłową")
+    assert (body["server_version"], body["duration_ms"]) == (None, None)
+    assert "s3cret" not in response.text
+
+
+def test_connection_test_reports_rejected_credentials(client, source_database_url):
+    wrong_password = make_url(source_database_url).set(password="zle-haslo")
+    uri = wrong_password.render_as_string(hide_password=False)
+    connection_id = create_connection(client, uri=uri).json()["id"]
+
+    body = client.post(f"/connections/{connection_id}/test").json()
+
+    assert body["ok"] is False
+    assert body["message"].startswith("Błąd bazy źródłowej")
+    assert "zle-haslo" not in body["message"]
+
+
+def test_connection_test_of_unknown_connection_returns_404(client):
+    assert client.post("/connections/999/test").status_code == 404

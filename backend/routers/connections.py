@@ -1,12 +1,20 @@
+import time
+
 from fastapi import APIRouter, Depends
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 import models
 import schemas
-from crypto import encrypt_connection_uri
+from crypto import decrypt_connection_uri, encrypt_connection_uri
 from database import get_db
 from dependencies import connected_source, get_connection_or_404
 from introspection import fetch_tables
+from source_db import SourceDatabaseError, describe_error, source_session
+
+# Shorter than the rule statement_timeout, so an unreachable host does not block the UI for long.
+CONNECTION_TEST_TIMEOUT_SECONDS = 5
 
 router = APIRouter()
 
@@ -33,6 +41,42 @@ def read_connections(skip: int = 0, limit: int = 100, db: Session = Depends(get_
     """Zwraca listę wszystkich zapisanych połączeń."""
     connections = db.query(models.DatabaseConnection).offset(skip).limit(limit).all()
     return [schemas.DatabaseConnectionResponse.from_model(c) for c in connections]
+
+
+@router.get(
+    "/connections/{connection_id}",
+    response_model=schemas.DatabaseConnectionResponse,
+    tags=["Connections"],
+)
+def read_connection(connection_id: int, db: Session = Depends(get_db)):
+    """Zwraca szczegóły połączenia z zamaskowanym hasłem."""
+    return schemas.DatabaseConnectionResponse.from_model(get_connection_or_404(db, connection_id))
+
+
+@router.post(
+    "/connections/{connection_id}/test",
+    response_model=schemas.ConnectionTestResponse,
+    tags=["Connections"],
+)
+def check_connection(connection_id: int, db: Session = Depends(get_db)):
+    """Sprawdza, czy baza źródłowa jest dostępna; niedostępność to wynik testu, nie błąd."""
+    db_connection = get_connection_or_404(db, connection_id)
+    uri = decrypt_connection_uri(db_connection.connection_uri_encrypted)
+    started = time.perf_counter()
+    try:
+        with source_session(uri, CONNECTION_TEST_TIMEOUT_SECONDS) as source:
+            server_version = source.scalar(text("SHOW server_version"))
+    except (DBAPIError, SourceDatabaseError) as error:
+        return schemas.ConnectionTestResponse(
+            connection_id=connection_id, ok=False, message=describe_error(error)
+        )
+    return schemas.ConnectionTestResponse(
+        connection_id=connection_id,
+        ok=True,
+        message="Połączenie z bazą źródłową działa.",
+        server_version=server_version,
+        duration_ms=round((time.perf_counter() - started) * 1000),
+    )
 
 
 @router.get(

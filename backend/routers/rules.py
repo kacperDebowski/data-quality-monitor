@@ -14,7 +14,7 @@ from dependencies import (
     get_rule_or_404,
     time_range_filters,
 )
-from introspection import IdentifierError, verify_rule_identifiers
+from introspection import IdentifierError, TableName, verify_rule_identifiers
 
 router = APIRouter()
 
@@ -43,9 +43,37 @@ def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db
 
 
 @router.get("/rules/", response_model=list[schemas.ValidationRuleResponse], tags=["Rules"])
-def read_rules(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    """Zwraca listę wszystkich skonfigurowanych reguł."""
-    return db.query(models.ValidationRule).offset(skip).limit(limit).all()
+def read_rules(
+    skip: int = 0,
+    limit: int = 100,
+    database_id: int | None = None,
+    table: str | None = Query(
+        None, description="Tabela docelowa; nazwa bez schematu oznacza schemat public"
+    ),
+    dimension: models.QualityDimension | None = None,
+    is_active: bool | None = None,
+    db: Session = Depends(get_db),
+):
+    """Zwraca listę reguł z opcjonalnym filtrem bazy, tabeli, wymiaru i aktywności."""
+    rule = models.ValidationRule
+    filters = []
+    if database_id is not None:
+        filters.append(rule.database_id == database_id)
+    if table is not None:
+        # Rules store schema-qualified names, so the filter is resolved the same way.
+        filters.append(rule.target_table == TableName.parse(table).qualified)
+    if dimension is not None:
+        filters.append(rule.dimension == dimension)
+    if is_active is not None:
+        filters.append(rule.is_active.is_(is_active))
+    query = select(rule).where(*filters).order_by(rule.id).offset(skip).limit(limit)
+    return list(db.scalars(query))
+
+
+@router.get("/rules/{rule_id}", response_model=schemas.ValidationRuleResponse, tags=["Rules"])
+def read_rule(rule_id: int, db: Session = Depends(get_db)):
+    """Zwraca szczegóły reguły."""
+    return get_rule_or_404(db, rule_id)
 
 
 @router.patch("/rules/{rule_id}", response_model=schemas.ValidationRuleResponse, tags=["Rules"])

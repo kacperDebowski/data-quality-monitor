@@ -430,3 +430,88 @@ def test_update_of_unknown_rule_returns_404(client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Nie znaleziono takiej reguły"
+
+
+def test_read_rule(client, database_id):
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    response = client.get(f"/rules/{rule_id}")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == rule_id
+    assert response.json()["target_table"] == "dq_source.customers"
+
+
+def test_read_unknown_rule_returns_404(client):
+    response = client.get("/rules/999")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Nie znaleziono takiej reguły"
+
+
+@pytest.fixture
+def filtered_rules(client, database_id, source_database_url):
+    other_database_id = client.post(
+        "/connections/", json={"name": "drugie", "connection_uri": source_database_url}
+    ).json()["id"]
+    created = {
+        "email": create_rule(client, database_id),
+        "inactive": create_rule(client, database_id, check_type="duplicate", is_active=False),
+        "countries": create_rule(
+            client, database_id, target_table="dq_source.countries", target_column="code"
+        ),
+        "other_db": create_rule(client, other_database_id),
+    }
+    ids = {name: response.json()["id"] for name, response in created.items()}
+    return database_id, other_database_id, ids
+
+
+def rule_ids(client, **params):
+    response = client.get("/rules/", params=params)
+    assert response.status_code == 200
+    return [rule["id"] for rule in response.json()]
+
+
+def test_rules_are_listed_in_creation_order_without_filters(client, filtered_rules):
+    _, _, ids = filtered_rules
+
+    assert rule_ids(client) == list(ids.values())
+
+
+def test_rules_filtered_by_database(client, filtered_rules):
+    database_id, other_database_id, ids = filtered_rules
+
+    assert rule_ids(client, database_id=other_database_id) == [ids["other_db"]]
+    assert ids["other_db"] not in rule_ids(client, database_id=database_id)
+
+
+def test_rules_filtered_by_table(client, filtered_rules):
+    _, _, ids = filtered_rules
+
+    assert rule_ids(client, table="dq_source.countries") == [ids["countries"]]
+    assert rule_ids(client, table="countries") == []
+
+
+def test_unqualified_table_filter_means_public_schema(client, database_id, session_factory):
+    rule_id = create_rule(client, database_id).json()["id"]
+    with session_factory() as db:
+        db.get(models.ValidationRule, rule_id).target_table = "public.customers"
+        db.commit()
+
+    assert rule_ids(client, table="customers") == [rule_id]
+
+
+def test_rules_filtered_by_dimension_and_activity(client, filtered_rules):
+    database_id, _, ids = filtered_rules
+
+    assert rule_ids(client, dimension="uniqueness") == [ids["inactive"]]
+    assert rule_ids(client, is_active=False) == [ids["inactive"]]
+    assert ids["inactive"] not in rule_ids(client, is_active=True)
+    assert rule_ids(client, database_id=database_id, dimension="completeness", is_active=True) == [
+        ids["email"],
+        ids["countries"],
+    ]
+
+
+def test_invalid_dimension_filter_is_rejected(client):
+    assert client.get("/rules/", params={"dimension": "unknown"}).status_code == 422
