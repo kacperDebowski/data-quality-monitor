@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 import models
 import schemas
-from celery_worker import execute_validation_rule
+from celery_worker import execute_validation_rule, first_run_at
 from database import get_db
 from dependencies import (
     connected_source,
@@ -35,6 +35,7 @@ def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db
     if resolved.ref_table:
         values["parameters"] = {**values["parameters"], "ref_table": resolved.ref_table}
     db_rule = models.ValidationRule(**values)
+    db_rule.next_run_at = first_run_at(db_rule)
     db.add(db_rule)
     db.commit()
     db.refresh(db_rule)
@@ -45,6 +46,21 @@ def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db
 def read_rules(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
     """Zwraca listę wszystkich skonfigurowanych reguł."""
     return db.query(models.ValidationRule).offset(skip).limit(limit).all()
+
+
+@router.patch("/rules/{rule_id}", response_model=schemas.ValidationRuleResponse, tags=["Rules"])
+def update_rule(rule_id: int, changes: schemas.ValidationRuleUpdate, db: Session = Depends(get_db)):
+    """Zmienia ustawienia reguły: nazwę, opis, wymiar, próg, wagę, harmonogram i aktywność."""
+    db_rule = get_rule_or_404(db, rule_id)
+    schedule_before = (db_rule.interval_minutes, db_rule.is_active)
+    for field, value in changes.model_dump(exclude_unset=True).items():
+        setattr(db_rule, field, value)
+    # A changed interval or a reactivation restarts the schedule from the next dispatcher tick.
+    if (db_rule.interval_minutes, db_rule.is_active) != schedule_before:
+        db_rule.next_run_at = first_run_at(db_rule)
+    db.commit()
+    db.refresh(db_rule)
+    return db_rule
 
 
 @router.delete("/rules/{rule_id}", tags=["Rules"])

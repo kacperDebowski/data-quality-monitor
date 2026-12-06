@@ -238,6 +238,50 @@ class ValidationRuleCreate(ValidationRuleBase):
             raise ValueError("Reguła CUSTOM_SQL wymaga wybrania wymiaru jakości (dimension).")
 
 
+# ADR-010 binds a rule to its database, table and column; changing what a rule checks would
+# also make its execution history incomparable (trends, statistical detection).
+IMMUTABLE_RULE_FIELDS = frozenset(
+    {
+        "database_id",
+        "rule_type",
+        "check_type",
+        "target_table",
+        "target_column",
+        "parameters",
+        "custom_sql",
+        "total_sql",
+    }
+)
+
+
+class ValidationRuleUpdate(BaseModel):
+    """Partial update; omitted fields keep their values, null is accepted only where allowed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(None, min_length=1, max_length=100)
+    description: str | None = None
+    dimension: QualityDimension = None
+    max_anomaly_ratio: float = Field(None, ge=0, le=1)
+    weight: float = Field(None, gt=0)
+    interval_minutes: int | None = Field(
+        None, gt=0, description="null wyłącza harmonogram (tylko uruchomienie ręczne)"
+    )
+    is_active: bool = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_immutable_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            immutable = sorted(IMMUTABLE_RULE_FIELDS & data.keys())
+            if immutable:
+                raise ValueError(
+                    f"Nie można zmienić pól: {', '.join(immutable)}. "
+                    "Aby sprawdzać inne dane, utwórz nową regułę."
+                )
+        return data
+
+
 class ValidationRuleResponse(ValidationRuleBase):
     model_config = ConfigDict(from_attributes=True)
 

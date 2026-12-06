@@ -2,8 +2,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 
-# The client is not used as a context manager, so the lifespan (create_all, scheduler)
-# does not run and no database or broker is needed.
+# Preflight requests are answered by the CORS middleware, so no database or broker is needed.
 client = TestClient(app)
 
 

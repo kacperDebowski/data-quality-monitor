@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy.exc import DatabaseError
 
@@ -311,3 +313,120 @@ def test_unreachable_source_returns_bad_gateway(client):
 
     assert response.status_code == 502
     assert response.json()["detail"].startswith("Błąd połączenia z bazą źródłową")
+
+
+def test_scheduled_rule_is_due_at_the_next_dispatcher_tick(client, database_id):
+    before = datetime.now(UTC).replace(tzinfo=None)
+
+    body = create_rule(client, database_id, interval_minutes=15).json()
+
+    assert before <= datetime.fromisoformat(body["next_run_at"]) <= before + timedelta(minutes=1)
+
+
+def test_update_rule_settings(client, database_id):
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    response = client.patch(
+        f"/rules/{rule_id}",
+        json={
+            "name": "Nowa nazwa",
+            "description": "opis",
+            "dimension": "consistency",
+            "max_anomaly_ratio": 0.2,
+            "weight": 3,
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["name"], body["description"], body["dimension"]) == (
+        "Nowa nazwa",
+        "opis",
+        "consistency",
+    )
+    assert (body["max_anomaly_ratio"], body["weight"]) == (0.2, 3)
+    assert (body["target_column"], body["check_type"]) == ("email", "null_check")
+    assert client.get("/rules/").json()[0]["name"] == "Nowa nazwa"
+
+
+def test_update_keeps_omitted_fields_and_allows_clearing_description(client, database_id):
+    rule_id = create_rule(client, database_id, description="opis", weight=2).json()["id"]
+
+    body = client.patch(f"/rules/{rule_id}", json={"description": None}).json()
+
+    assert body["description"] is None
+    assert body["weight"] == 2
+
+
+def test_enabling_schedule_sets_next_run(client, database_id):
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    body = client.patch(f"/rules/{rule_id}", json={"interval_minutes": 30}).json()
+
+    assert body["interval_minutes"] == 30
+    assert body["next_run_at"] is not None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"interval_minutes": None}, {"is_active": False}],
+    ids=["manual-only", "deactivated"],
+)
+def test_disabling_schedule_clears_next_run(client, database_id, changes):
+    rule_id = create_rule(client, database_id, interval_minutes=30).json()["id"]
+
+    body = client.patch(f"/rules/{rule_id}", json=changes).json()
+
+    assert body["next_run_at"] is None
+
+
+def test_unrelated_change_keeps_next_run(client, database_id, session_factory):
+    rule_id = create_rule(client, database_id, interval_minutes=30).json()["id"]
+    planned = datetime(2030, 1, 1)
+    with session_factory() as db:
+        db.get(models.ValidationRule, rule_id).next_run_at = planned
+        db.commit()
+
+    body = client.patch(f"/rules/{rule_id}", json={"weight": 2, "is_active": True}).json()
+
+    assert datetime.fromisoformat(body["next_run_at"]) == planned
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["database_id", "target_table", "target_column", "check_type", "parameters", "custom_sql"],
+)
+def test_fields_defining_the_check_cannot_be_changed(client, database_id, field):
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    response = client.patch(f"/rules/{rule_id}", json={field: None})
+
+    assert response.status_code == 422
+    assert f"Nie można zmienić pól: {field}" in response.text
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": None},
+        {"name": ""},
+        {"weight": None},
+        {"weight": 0},
+        {"max_anomaly_ratio": 1.5},
+        {"interval_minutes": 0},
+        {"is_active": None},
+        {"dimension": None},
+        {"next_run_at": "2030-01-01T00:00:00"},
+    ],
+)
+def test_invalid_updates_are_rejected(client, database_id, changes):
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    assert client.patch(f"/rules/{rule_id}", json=changes).status_code == 422
+
+
+def test_update_of_unknown_rule_returns_404(client):
+    response = client.patch("/rules/999", json={"weight": 2})
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Nie znaleziono takiej reguły"

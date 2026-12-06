@@ -1,6 +1,8 @@
 import logging
+from datetime import datetime, timedelta
 
 from celery import Celery
+from sqlalchemy import or_, select
 
 import models
 from config import get_settings
@@ -11,6 +13,10 @@ from quality import record_snapshot
 from source_db import describe_error
 
 REDIS_URL = get_settings().redis_url
+DISPATCH_PERIOD_SECONDS = 60
+# next_run_at is computed from the dispatcher's own clock, which lags the Beat tick slightly;
+# without a tolerance a rule due "now" would wait for the following tick (ADR-035).
+DISPATCH_TOLERANCE = timedelta(seconds=DISPATCH_PERIOD_SECONDS / 2)
 logger = logging.getLogger(__name__)
 
 celery_app = Celery("data_quality_tasks", broker=REDIS_URL, backend=REDIS_URL)
@@ -21,7 +27,61 @@ celery_app.conf.update(
     result_serializer="json",
     timezone="UTC",
     enable_utc=True,
+    beat_schedule={
+        "dispatch-scheduled-rules": {
+            "task": "dispatch_scheduled_rules",
+            "schedule": float(DISPATCH_PERIOD_SECONDS),
+        },
+    },
 )
+
+
+def first_run_at(rule: models.ValidationRule) -> datetime | None:
+    """Due at the next dispatcher tick for an active scheduled rule, otherwise unscheduled."""
+    if rule.is_active and rule.interval_minutes:
+        return models.utc_now()
+    return None
+
+
+def next_run_after(previous: datetime | None, interval_minutes: int, now: datetime) -> datetime:
+    step = timedelta(minutes=interval_minutes)
+    candidate = (previous or now) + step
+    # After downtime the missed runs are skipped instead of being queued one per minute.
+    return candidate if candidate > now else now + step
+
+
+@celery_app.task(name="dispatch_scheduled_rules")
+def dispatch_scheduled_rules() -> list[int]:
+    """Queues active rules whose next run is due and moves their next run forward (ADR-024)."""
+    db = SessionLocal()
+    try:
+        now = models.utc_now()
+        rule = models.ValidationRule
+        due_rules = db.scalars(
+            select(rule)
+            .where(
+                rule.is_active.is_(True),
+                rule.interval_minutes.is_not(None),
+                # NULL covers rules scheduled outside the API, e.g. by a migration.
+                or_(rule.next_run_at.is_(None), rule.next_run_at <= now + DISPATCH_TOLERANCE),
+            )
+            .order_by(rule.id)
+            # A concurrent dispatcher run (e.g. a backlog after worker downtime) skips these rows.
+            .with_for_update(skip_locked=True)
+        ).all()
+        for due_rule in due_rules:
+            due_rule.next_run_at = next_run_after(
+                due_rule.next_run_at, due_rule.interval_minutes, now
+            )
+        db.commit()
+        rule_ids = [due_rule.id for due_rule in due_rules]
+    finally:
+        db.close()
+
+    # Queued only after the commit, so a failed commit cannot lead to duplicate runs.
+    for rule_id in rule_ids:
+        execute_validation_rule.delay(rule_id, models.ExecutionTrigger.SCHEDULED.value)
+    return rule_ids
 
 
 @celery_app.task(name="execute_validation_rule")

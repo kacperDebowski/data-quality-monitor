@@ -10,3 +10,6 @@ frontend/node_modules/
 # Inne
 .env
 backup.sql
+
+# Celery Beat
+backend/celerybeat-schedule*
