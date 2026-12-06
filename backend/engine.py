@@ -1,6 +1,6 @@
 from sqlalchemy import create_engine, text
 
-from models import RuleType, ValidationRule
+from models import CheckType, RuleType, ValidationRule
 
 
 def build_validation_query(rule: ValidationRule) -> str:
@@ -10,7 +10,11 @@ def build_validation_query(rule: ValidationRule) -> str:
             raise ValueError("Reguła typu CUSTOM_SQL wymaga podania zapytania w polu custom_sql.")
         return rule.custom_sql
 
-    # Dla reguły BUILT_IN domyślnie sprawdzamy kompletność (liczbę wartości NULL w kolumnie)
+    # Other check types are implemented by the Strategy-based engine (step 5 of MODEL_API).
+    if rule.check_type != CheckType.NULL_CHECK:
+        check_name = rule.check_type.value if rule.check_type else "brak"
+        raise ValueError(f"Typ kontroli {check_name} nie jest jeszcze obsługiwany przez silnik.")
+
     if not rule.target_column:
         raise ValueError("Reguła BUILT_IN wymaga podania docelowej kolumny (target_column).")
 

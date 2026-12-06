@@ -23,7 +23,7 @@ def trigger_scheduled_rules():
         rules = db.query(models.ValidationRule).all()
         for rule in rules:
             # Wysyłamy zadanie asynchronicznie do kolejki Redis/Celery
-            execute_validation_rule.delay(rule.id)
+            execute_validation_rule.delay(rule.id, models.ExecutionTrigger.SCHEDULED.value)
     finally:
         db.close()
 
@@ -160,7 +160,7 @@ def run_rule_now(rule_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Nie znaleziono takiej reguły")
 
     # Wywołanie .delay() wrzuca zadanie do Redisa i natychmiast zwraca odpowiedź HTTP
-    task = execute_validation_rule.delay(rule_id)
+    task = execute_validation_rule.delay(rule_id, models.ExecutionTrigger.MANUAL.value)
     return {
         "status": "queued",
         "message": f"Reguła {rule_id} została przekazana do wykonania w tle.",

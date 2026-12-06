@@ -1,65 +1,117 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.orm import relationship
 
-# Importujemy Base z naszego pliku database.py
 from database import Base
 
+# Enum columns store member names (e.g. BUILT_IN) in PostgreSQL; the API exposes member values.
 
-# --- Enumy (Typy wyliczeniowe dla ułatwienia i bezpieczeństwa) ---
+
 class RuleType(enum.Enum):
     BUILT_IN = "built_in"
     CUSTOM_SQL = "custom_sql"
 
 
+class CheckType(enum.Enum):
+    NULL_CHECK = "null_check"
+    DUPLICATE = "duplicate"
+    REGEX = "regex"
+    RANGE = "range"
+    FOREIGN_KEY = "foreign_key"
+
+
+class QualityDimension(enum.Enum):
+    COMPLETENESS = "completeness"
+    UNIQUENESS = "uniqueness"
+    CONSISTENCY = "consistency"
+    FORMAT = "format"
+
+
 class ExecutionStatus(enum.Enum):
-    SUCCESS = "success"  # Test przeszedł poprawnie (znaleziono wyniki/brak błędów)
-    FAILED = "failed"  # Jakość danych poniżej oczekiwań (np. test znalazł nulle)
-    ERROR = "error"  # Błąd samego zapytania (np. zła składnia SQL)
+    SUCCESS = "success"  # anomaly ratio within the rule threshold
+    FAILED = "failed"  # anomaly ratio above the rule threshold
+    ERROR = "error"  # engine or connection error; excluded from DQS (ADR-022)
 
 
-# --- Modele ---
+class ExecutionTrigger(enum.Enum):
+    MANUAL = "manual"
+    SCHEDULED = "scheduled"
 
 
 class DatabaseConnection(Base):
-    """Tabela przechowująca konfiguracje podłączonych baz danych klientów"""
-
     __tablename__ = "database_connections"
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(100), nullable=False)  # Np. "Baza Produkcyjna - ERP"
+    name = Column(String(100), nullable=False)
     # Fernet ciphertext of the source URI (ADR-017); use crypto.decrypt_connection_uri to read it.
     connection_uri_encrypted = Column(Text, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    # Relacja: Jedna baza może mieć wiele podpiętych reguł sprawdzających
     rules = relationship("ValidationRule", back_populates="database", cascade="all, delete-orphan")
 
 
 class ValidationRule(Base):
-    """Tabela przechowująca reguły walidacyjne zdefiniowane przez użytkownika"""
-
     __tablename__ = "validation_rules"
+    __table_args__ = (
+        # Mirrors the Pydantic validation, so rows written outside the API stay consistent.
+        CheckConstraint(
+            "(rule_type = 'BUILT_IN' AND check_type IS NOT NULL) OR "
+            "(rule_type = 'CUSTOM_SQL' AND check_type IS NULL AND custom_sql IS NOT NULL)",
+            name="ck_validation_rules_type_consistency",
+        ),
+        CheckConstraint(
+            "max_anomaly_ratio >= 0 AND max_anomaly_ratio <= 1",
+            name="ck_validation_rules_max_anomaly_ratio_range",
+        ),
+        CheckConstraint("weight > 0", name="ck_validation_rules_weight_positive"),
+        CheckConstraint(
+            "interval_minutes IS NULL OR interval_minutes > 0",
+            name="ck_validation_rules_interval_positive",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     database_id = Column(Integer, ForeignKey("database_connections.id"), nullable=False)
 
-    name = Column(String(100), nullable=False)  # Np. "Brakujące numery PESEL"
+    name = Column(String(100), nullable=False)
     description = Column(Text, nullable=True)
     rule_type = Column(Enum(RuleType), nullable=False, default=RuleType.BUILT_IN)
+    check_type = Column(Enum(CheckType), nullable=True)
+    dimension = Column(Enum(QualityDimension), nullable=False)
 
-    # Gdzie odpalamy test?
     target_table = Column(String(100), nullable=False)
     target_column = Column(String(100), nullable=True)
+    # Check-specific settings (regex pattern, range bounds, reference table), ADR-011.
+    parameters = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
 
-    # Zarezerwowane dla własnego kodu SQL
     custom_sql = Column(Text, nullable=True)
+    # Optional denominator query for CUSTOM_SQL rules (ADR-023).
+    total_sql = Column(Text, nullable=True)
+
+    max_anomaly_ratio = Column(Float, nullable=False, default=0.0, server_default=text("0"))
+    weight = Column(Float, nullable=False, default=1.0, server_default=text("1"))
+    # NULL means the rule is run manually only (ADR-024).
+    interval_minutes = Column(Integer, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    next_run_at = Column(DateTime, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    # Relacje
     database = relationship("DatabaseConnection", back_populates="rules")
     executions = relationship(
         "RuleExecutionHistory", back_populates="rule", cascade="all, delete-orphan"
@@ -67,8 +119,6 @@ class ValidationRule(Base):
 
 
 class RuleExecutionHistory(Base):
-    """Tabela archiwizująca wyniki każdego wykonania reguły (historia do wykresów)"""
-
     __tablename__ = "rule_execution_history"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -76,10 +126,22 @@ class RuleExecutionHistory(Base):
 
     execution_time = Column(DateTime, default=datetime.utcnow)
     status = Column(Enum(ExecutionStatus), nullable=False)
+    trigger = Column(
+        Enum(ExecutionTrigger),
+        nullable=False,
+        default=ExecutionTrigger.MANUAL,
+        server_default=ExecutionTrigger.MANUAL.name,
+    )
 
-    # Konkretny wynik, np. liczba znalezionych błędnych rekordów (pomaga wyliczyć Score na froncie)
-    result_value = Column(Integer, nullable=True)
-    error_message = Column(Text, nullable=True)  # Wypełniane tylko, gdy status to ERROR
+    anomaly_count = Column(Integer, nullable=True)
+    rows_scanned = Column(Integer, nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    anomaly_ratio = Column(Float, nullable=True)
 
-    # Relacja
+    # Statistical anomaly detection on the history of anomaly_ratio (ADR-008, ADR-021).
+    zscore = Column(Float, nullable=True)
+    is_outlier = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+
+    error_message = Column(Text, nullable=True)
+
     rule = relationship("ValidationRule", back_populates="executions")

@@ -1,5 +1,6 @@
 import io
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
@@ -83,6 +84,90 @@ def test_connection_uri_encryption_migration_preserves_data(test_database_url):
                 text("SELECT connection_uri FROM database_connections")
             ).scalar_one()
         assert restored == PLAIN_URI
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+RULE_FIELDS_REVISION = "3b11ccd6a3d3"
+
+
+def seed_rules_before_rule_fields(engine) -> None:
+    token = Fernet(get_settings().fernet_key).encrypt(PLAIN_URI.encode()).decode()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO database_connections (id, name, connection_uri_encrypted) "
+                "VALUES (1, 'source', :token)"
+            ),
+            {"token": token},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO validation_rules (id, database_id, name, rule_type, target_table, "
+                "target_column, custom_sql) VALUES "
+                "(1, 1, 'nulls', 'BUILT_IN', 'customers', 'email', NULL), "
+                "(2, 1, 'custom', 'CUSTOM_SQL', 'orders', NULL, 'SELECT 0')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO rule_execution_history (rule_id, status, result_value) "
+                "VALUES (1, 'FAILED', 7)"
+            )
+        )
+
+
+def test_rule_fields_migration_backfills_existing_rows(test_database_url):
+    config = make_alembic_config(test_database_url)
+    engine = create_engine(test_database_url)
+    try:
+        command.downgrade(config, "base")
+        command.upgrade(config, ENCRYPTION_REVISION)
+        seed_rules_before_rule_fields(engine)
+
+        command.upgrade(config, RULE_FIELDS_REVISION)
+
+        with engine.connect() as connection:
+            rules = connection.execute(
+                text(
+                    "SELECT id, check_type, dimension, parameters::text, max_anomaly_ratio, "
+                    "weight, is_active FROM validation_rules ORDER BY id"
+                )
+            ).all()
+            history = connection.execute(
+                text("SELECT anomaly_count, trigger, is_outlier FROM rule_execution_history")
+            ).one()
+        assert [tuple(rule) for rule in rules] == [
+            (1, "NULL_CHECK", "COMPLETENESS", "{}", 0.0, 1.0, True),
+            (2, None, "CONSISTENCY", "{}", 0.0, 1.0, True),
+        ]
+        assert tuple(history) == (7, "MANUAL", False)
+
+        command.downgrade(config, ENCRYPTION_REVISION)
+
+        with engine.connect() as connection:
+            restored = connection.execute(
+                text("SELECT result_value FROM rule_execution_history")
+            ).scalar_one()
+        assert restored == 7
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+def test_rule_fields_migration_stops_on_custom_sql_without_query(test_database_url):
+    config = make_alembic_config(test_database_url)
+    engine = create_engine(test_database_url)
+    try:
+        command.downgrade(config, "base")
+        command.upgrade(config, ENCRYPTION_REVISION)
+        seed_rules_before_rule_fields(engine)
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE validation_rules SET custom_sql = NULL WHERE id = 2"))
+
+        with pytest.raises(RuntimeError, match="bez zapytania custom_sql nie spełniają"):
+            command.upgrade(config, RULE_FIELDS_REVISION)
     finally:
         engine.dispose()
         command.downgrade(config, "base")
