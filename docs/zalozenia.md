@@ -1,46 +1,66 @@
-\# Założenia pracy inżynierskiej: Data Quality Monitor
+# Założenia pracy inżynierskiej: Data Quality Monitor
 
+## 1. Cel i zakres systemu
 
+Celem pracy jest zaprojektowanie i implementacja aplikacji webowej do monitorowania jakości danych oraz wykrywania anomalii w relacyjnych bazach danych. System umożliwia podpinanie zewnętrznych źródeł danych (PostgreSQL), definiowanie reguł walidacyjnych (wbudowanych oraz własnych zapytań SQL), ich asynchroniczne uruchamianie w tle, także według harmonogramu, oraz wizualizację wyników, trendów jakościowych i wskaźnika Data Quality Score na dashboardzie analitycznym.
 
-\## 1. Cel i zakres systemu
+Zakres obowiązkowy (ADR-008): wyniki na poziomie tabeli i kolumny, trendy jakości w czasie, harmonogramowanie sprawdzeń per reguła, moduł profilowania danych, powiadomienia dla stewardów danych, role użytkowników oraz statystyczna detekcja anomalii na historii wyników. Zakres ma status tymczasowy i podlega weryfikacji po oszacowaniu pracochłonności.
 
-Celem pracy jest zaprojektowanie i implementacja aplikacji webowej do monitorowania jakości danych oraz wykrywania anomalii w relacyjnych bazach danych. System umożliwia podpinanie zewnętrznych źródeł danych, definiowanie reguł walidacyjnych (wbudowanych oraz własnych zapytań SQL), ich asynchroniczne uruchamianie w tle oraz wizualizację wyników i wskaźnika Data Quality Score na dashboardzie analitycznym.
+## 2. Wymagania funkcjonalne
 
+### 2.1. Źródła danych
 
+- Rejestracja i zarządzanie połączeniami do baz danych PostgreSQL oraz weryfikacja dostępności połączenia.
+- Przechowywanie `connection_uri` w postaci zaszyfrowanej algorytmem Fernet; odpowiedzi API zawierają URI z zamaskowanym hasłem (ADR-017).
+- Introspekcja schematu źródła (tabele i kolumny), z której korzysta formularz reguł i względem której weryfikowane są identyfikatory użyte w zapytaniach (ADR-016).
 
-\## 2. Wymagania funkcjonalne
+### 2.2. Katalog reguł walidacyjnych
 
-\- Rejestracja i zarządzanie połączeniami do baz danych (przechowywanie URI, weryfikacja dostępności).
+- Reguła jest przypisana na stałe do jednej bazy, tabeli i kolumny (ADR-010).
+- Reguły wbudowane (`BUILT_IN`): wykrywanie brakujących wartości (`NULL`), duplikatów (`GROUP BY / HAVING`), niezgodności formatu z wyrażeniem regularnym (`Regex`), wartości spoza dopuszczalnego zakresu oraz naruszeń klucza obcego. Parametry specyficzne dla typu kontroli są przechowywane w polu JSON (ADR-011).
+- Reguły niestandardowe (`CUSTOM_SQL`): własne zapytania zliczające anomalie, wykonywane z ograniczeniami z ADR-016.
+- Każda reguła ma przypisany wymiar jakości, próg akceptowalnego odsetka anomalii i wagę (ADR-009, ADR-012) oraz interwał uruchamiania i flagę aktywności (ADR-014).
+- Wymiary jakości: kompletność, unikalność, spójność, formaty (ADR-009).
 
-\- Katalog reguł walidacyjnych:
+### 2.3. Wykonywanie reguł i historia
 
-&#x20; - wbudowane (`BUILT\_IN`): wykrywanie brakujących wartości (`NULL`), wykrywanie duplikatów (`GROUP BY / HAVING`), walidacja formatu wyrażeniem regularnym (`Regex`),
+- Asynchroniczne kolejkowanie i wykonywanie zadań walidacyjnych przez workery w tle (bez blokowania głównego wątku API).
+- Harmonogramowanie automatycznych sprawdzeń przez Celery Beat z interwałem per reguła (ADR-014).
+- Rejestrowanie historii wykonań: moment wykonania, czas trwania skanu, liczba przeskanowanych rekordów, liczba wykrytych anomalii, status wykonania (`SUCCESS`, `FAILED`, `ERROR`) oraz komunikat błędu silnika lub połączenia.
 
-&#x20; - niestandardowe (`CUSTOM\_SQL`): definiowanie własnych zapytań zliczających anomalie.
+### 2.4. Wskaźnik Data Quality Score
 
-\- Asynchroniczne kolejkowanie i wykonywanie zadań walidacyjnych przez workery w tle (bez blokowania głównego wątku API).
+- Wynik reguły wynosi `1 - a / n`, gdzie `a` jest liczbą anomalii, a `n` liczbą przeskanowanych rekordów. Domyślnym mianownikiem jest `COUNT(*)` z tabeli docelowej.
+- Reguła kończy się statusem `SUCCESS`, gdy odsetek anomalii nie przekracza progu zdefiniowanego dla reguły.
+- Data Quality Score jest średnią ważoną wyników reguł: `DQS = Σ(wᵢ · (1 - aᵢ / nᵢ)) / Σwᵢ`, gdzie `wᵢ` jest wagą reguły (ADR-012).
 
-\- Rejestrowanie historii wykonań (czas skanowania, liczba przeskanowanych rekordów, liczba wykrytych anomalii, status wykonania, przechwytywanie błędów silnika/połączenia).
+### 2.5. Dashboard i analityka
 
-\- Dashboard analityczny per baza danych: prezentacja wskaźnika Data Quality Score (kompletność, unikalność, spójność, formaty), rozkładu kategorii błędów oraz logów wykonawczych.
+- Dashboard per baza danych: Data Quality Score ogółem i w podziale na wymiary, rozkład kategorii błędów oraz logi wykonawcze.
+- Prezentacja wyników na poziomie tabeli i kolumny oraz trendów jakości w czasie.
+- Moduł profilowania danych: rozkłady wartości, liczba unikatów i odsetek wartości pustych jako kontekst dla wyników walidacji.
+- Statystyczna detekcja anomalii na historii wyników reguł.
+- Powiadomienia dla stewardów danych o pogorszeniu wskaźników jakości (kanał powiadomień do ustalenia).
 
+### 2.6. Użytkownicy
 
+- Uwierzytelnianie tokenami JWT i autoryzacja według ról użytkowników (ADR-018). Zestaw ról zostanie określony w analizie wymagań.
 
-\## 3. Wymagania niefunkcjonalne i architektura
+## 3. Wymagania niefunkcjonalne i architektura
 
-\- Separacja warstwy prezentacji (SPA w React + TypeScript), warstwy API (FastAPI) oraz warstwy przetwarzania asynchronicznego (Celery + Redis).
+- Separacja warstwy prezentacji (SPA w React + TypeScript, Tailwind CSS, Recharts), warstwy API (FastAPI) oraz warstwy przetwarzania asynchronicznego (Celery + Redis, Celery Beat).
+- Konteneryzacja usług infrastrukturalnych (PostgreSQL, Redis) przy użyciu Docker Compose.
+- Wersjonowanie schematu bazy aplikacji migracjami Alembic (ADR-013).
+- Odporność na awarie baz docelowych (błąd połączenia lub niepoprawne zapytanie SQL rejestrowane jako status błędu zadania bez przerywania pracy workera).
+- Bezpieczeństwo zapytań do baz źródłowych: weryfikacja identyfikatorów względem introspekcji schematu, konto tylko do odczytu, limit czasu zapytania (`statement_timeout`) (ADR-016).
+- Rozszerzalność silnika reguł zgodnie ze wzorcem Strategy (osobna klasa dla każdego typu kontroli); obsługa wyłącznie baz PostgreSQL (ADR-015).
 
-\- Konteneryzacja usług infrastrukturalnych (PostgreSQL, Redis) przy użyciu Docker Compose.
+## 4. Etapy realizacji
 
-\- Odporność na awarie baz docelowych (błąd połączenia lub niepoprawne zapytanie SQL rejestrowane jako status błędu zadania bez przerywania pracy workera).
+- Faza 1 (Zakończona): Konfiguracja środowiska Docker, schemat bazy danych, modele ORM i podstawowe operacje CRUD.
+- Faza 2 (Zakończona): Integracja brokera Redis i workera Celery, implementacja asynchronicznego silnika walidacji SQL oraz historii wykonań.
+- Faza 3 (W trakcie): Implementacja interfejsu użytkownika w React (Dark Mode, paleta Zinc), podpięcie wykresów (Recharts) oraz integracja z endpointami FastAPI przez Axios.
 
+## 5. Dokumentacja decyzji
 
-
-\## 4. Etapy realizacji
-
-\- Faza 1 (Zakończona): Konfiguracja środowiska Docker, schemat bazy danych, modele ORM i podstawowe operacje CRUD.
-
-\- Faza 2 (Zakończona): Integracja brokera Redis i workera Celery, implementacja asynchronicznego silnika walidacji SQL oraz historii wykonań.
-
-\- Faza 3 (W trakcie): Implementacja interfejsu użytkownika w React (Dark Mode, paleta Zinc), podpięcie wykresów (Recharts) oraz integracja z endpointami FastAPI przez Axios.
-
+Decyzje architektoniczne są zapisane w `docs/DECISIONS.md` (ADR-001 do ADR-020). Decyzje otwarte wymieniono na końcu tego pliku.
