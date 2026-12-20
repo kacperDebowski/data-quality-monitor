@@ -10,7 +10,9 @@ import schemas
 from database import get_db
 from dependencies import get_connection_or_404, get_current_user, time_range_filters
 from quality import (
+    TrendBucket,
     anomalies_by_category,
+    bucketed_snapshots,
     compute_dqs,
     quality_by,
     scored_rules,
@@ -56,19 +58,30 @@ def read_dqs_trend(
     connection_id: int,
     date_from: datetime | None = Query(None, alias="from"),
     date_to: datetime | None = Query(None, alias="to"),
+    bucket: TrendBucket | None = Query(
+        None,
+        description="Jeden punkt na godzinę lub dzień UTC: ostatnia migawka przedziału i dqs_min",
+    ),
     db: Session = Depends(get_db),
 ):
-    """Zwraca historię Data Quality Score (od najstarszych)."""
+    """Zwraca historię Data Quality Score (od najstarszych), opcjonalnie zagregowaną."""
     get_connection_or_404(db, connection_id)
     snapshot = models.DqsSnapshot
-    query = (
-        select(snapshot)
-        .where(
-            snapshot.database_id == connection_id,
-            *time_range_filters(snapshot.computed_at, date_from, date_to),
-        )
-        .order_by(snapshot.computed_at, snapshot.id)
-    )
+    conditions = [
+        snapshot.database_id == connection_id,
+        *time_range_filters(snapshot.computed_at, date_from, date_to),
+    ]
+    if bucket is not None:
+        return [
+            schemas.DqsSnapshotResponse(
+                computed_at=item.computed_at,
+                dqs=item.dqs,
+                dimension_scores=item.dimension_scores,
+                dqs_min=dqs_min,
+            )
+            for item, dqs_min in bucketed_snapshots(db, conditions, bucket)
+        ]
+    query = select(snapshot).where(*conditions).order_by(snapshot.computed_at, snapshot.id)
     return list(db.scalars(query))
 
 

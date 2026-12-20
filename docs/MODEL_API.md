@@ -153,6 +153,7 @@ Wszystkie endpointy poza `POST /auth/login` wymagają uwierzytelnienia JWT (ADR-
 - `GET/POST/DELETE /rules/`: pola z sekcji 1.1.
 - `GET /rules/`: każda reguła na liście ma dodatkowo pole `last_execution`, czyli ostatnie wykonanie dowolnego statusu (także `ERROR`) według `execution_time DESC, id DESC`, albo `null`, gdy reguła nie była uruchamiana (ADR-041). Ostatnie wykonania całej strony wyników są pobierane jednym zapytaniem z funkcją okna, więc liczba zapytań nie zależy od liczby reguł. `GET /rules/{id}`, `POST /rules/` i `PATCH /rules/{id}` zwracają regułę bez tego pola.
 - `POST /rules/{id}/execute`: zwraca `queued` i `task_id`, wykonanie ma `trigger = MANUAL`.
+- `GET /connections/{id}/dqs/trend`: opcjonalny parametr `bucket` (`hour` lub `day`, inna wartość daje 422). Z nim dla każdego przedziału czasu UTC (`date_trunc`) zwracana jest ostatnia migawka (`computed_at DESC, id DESC`) wraz z `dqs_min`, czyli minimalnym DQS w przedziale; `computed_at` pozostaje czasem tej migawki, a filtry `from` i `to` działają przed grupowaniem (ADR-041). Bez `bucket` zwracane są wszystkie migawki jak dotychczas, a `dqs_min` ma wartość `null`.
 - `GET /rules/{id}/history`: nowe parametry `limit`, `offset`, `from`, `to`.
 
 ### 4.2. Nowe
@@ -168,7 +169,7 @@ Wszystkie endpointy poza `POST /auth/login` wymagają uwierzytelnienia JWT (ADR-
 | `GET /rules/{id}`, `PATCH /rules/{id}` | szczegóły i edycja reguły (m.in. `interval_minutes`, `is_active`) |
 | `GET /rules/?database_id=&table=&dimension=&is_active=` | filtrowanie reguł |
 | `GET /connections/{id}/dashboard` | DQS, wyniki per wymiar, liczniki statusów, rozkład kategorii błędów |
-| `GET /connections/{id}/dqs/trend?from=&to=` | trend z `DqsSnapshot` |
+| `GET /connections/{id}/dqs/trend?from=&to=&bucket=` | trend z `DqsSnapshot`, opcjonalnie jeden punkt na godzinę lub dzień |
 | `GET /connections/{id}/quality?level=table\|column` | wyniki per tabela lub kolumna |
 | `GET /connections/{id}/executions` | logi wykonań (filtr statusu, paginacja) |
 | `POST /connections/{id}/profiling` | zlecenie profilowania (tabela, opcjonalnie kolumna), zwraca `queued` i `task_id` |

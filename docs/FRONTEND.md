@@ -109,7 +109,7 @@ Zgodnie z zasadą „najpierw model danych i API, potem implementacja” poniżs
 | `POST /rules/{id}/execute` | steward, admin | | `{status: "queued", message, task_id}`; brak endpointu statusu zadania |
 | `GET /rules/{id}/history` | zalogowany | `limit` (1 do 500), `offset`, `from`, `to` (`to` oznacza `execution_time <=`) | wykonania od najnowszego |
 | `GET /connections/{id}/dashboard` | zalogowany | | patrz 5.5 |
-| `GET /connections/{id}/dqs/trend` | zalogowany | `from`, `to`, po B2 `bucket` | `[{computed_at, dqs, dimension_scores, dqs_min?}]` rosnąco po czasie |
+| `GET /connections/{id}/dqs/trend` | zalogowany | `from`, `to`, `bucket` (`hour` lub `day`) | `[{computed_at, dqs, dimension_scores, dqs_min}]` rosnąco po czasie; `dqs_min` tylko przy `bucket`, inaczej `null` |
 | `GET /connections/{id}/quality` | zalogowany | `level=table\|column` | `[{target_table, target_column, score (może być null), rules_total, rules_scored, failed_rules, anomaly_count}]` |
 | `GET /connections/{id}/executions` | zalogowany | `status`, `rule_id`, `from`, `to`, `limit` (1 do 500, domyślnie 50), `offset` | `{total, items: [wykonanie + rule_name, rule_type, check_type, dimension, target_table, target_column]}` |
 | `POST /connections/{id}/profiling` | steward, admin | `{table (np. "public.customers"), column?}` | `{status, task_id, target_table, target_column}`; 422 przy literówce, 502 przy niedostępnym źródle |
@@ -230,7 +230,7 @@ Zgodnie z `dashboard.png`: logo i podpis „Data Quality / Monitor”, etykieta 
 
 ### 8.3 Dashboard (`/dashboard`, `dashboard.png`)
 
-Dane: `GET .../dashboard`, `GET .../dqs/trend?from=&bucket=` (po B2), `GET .../quality?level=`, `GET /rules/?database_id=&limit=500` (po B1), `GET .../executions?limit=5`, licznik nieprzeczytanych z kontekstu.
+Dane: `GET .../dashboard`, `GET .../dqs/trend?from=&bucket=`, `GET .../quality?level=`, `GET /rules/?database_id=&limit=500`, `GET .../executions?limit=5`, licznik nieprzeczytanych z kontekstu.
 
 - Nagłówek: nazwa i zamaskowany URI źródła, tytuł „Dashboard jakości danych”, „Ostatnie wykonanie: <czas>” (`last_execution_time`), przycisk „Odśwież” (przeładowuje wszystkie karty).
 - Cztery karty KPI: (1) Data Quality Score: duża wartość, pasek z pionową kreską progu, podpis „Próg alertu: 90,0%” albo „Alert DQS wyłączony”; (2) „Reguły z wynikiem”: `rules_scored / rules_total` oraz podpis z `status_counts` („1 reguła z błędem, 1 nieuruchomiona”); (3) „Status ostatnich wykonań”: segmentowy pasek proporcjonalny do `success`, `failed`, `error`, `never_run` i legenda z liczbami; (4) „Nieprzeczytane powiadomienia” z linkiem do `/notifications`.
@@ -254,7 +254,7 @@ Dane: `GET /connections/`, dla każdego źródła `GET .../dashboard` (kilka źr
 
 ### 8.5 Katalog reguł (`/rules`, `rules.png`, `rules_custom_sql.png`, `rules_foreign_key.png`)
 
-Dane: `GET /rules/?database_id=&limit=500` (po B1), filtrowanie po stronie klienta (dzięki temu znany jest licznik „8 z 20 reguł”), `GET .../schema` do formularza (`steward`, `admin`).
+Dane: `GET /rules/?database_id=&limit=500`, filtrowanie po stronie klienta (dzięki temu znany jest licznik „8 z 20 reguł”), `GET .../schema` do formularza (`steward`, `admin`).
 
 - Filtry: Tabela (unikalne `target_table` z listy), Wymiar, Aktywność (domyślnie „Aktywne”; „Nieaktywne”, „Wszystkie”); wartości w parametrach adresu. Licznik „8 z 20 reguł”.
 - Tabela: Reguła (nazwa; nieaktywna z dopiskiem „nieaktywna”), Cel (mono: tabela w pierwszym wierszu, `.kolumna` w drugim, bez prefiksu `public.`, pełna nazwa w `title`), Kontrola (kod mono), Wymiar (polska etykieta), „Próg · waga” (`1,00% · 2,0`), Harmonogram („co 15 min” albo „tylko ręcznie”), Ostatni wynik (`StatusBadge` z `last_execution`, „brak” przy `null`; `title` z odsetkiem i liczbą anomalii), przycisk „Uruchom”. Kliknięcie nazwy reguły otwiera tryb edycji w panelu po prawej. Parametr `highlight=<id>` przewija do reguły i podświetla wiersz.

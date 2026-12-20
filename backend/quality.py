@@ -24,6 +24,7 @@ from models import (
 
 CUSTOM_SQL_CATEGORY = RuleType.CUSTOM_SQL.value
 QualityLevel = Literal["table", "column"]
+TrendBucket = Literal["hour", "day"]
 
 
 @dataclass(frozen=True)
@@ -204,3 +205,36 @@ def quality_by(rules: list[ScoredRule], level: QualityLevel) -> list[QualityGrou
     return sorted(
         groups.values(), key=lambda group: (group.target_table, group.target_column or "")
     )
+
+
+def bucketed_snapshots(
+    db: Session, conditions: list, bucket: TrendBucket
+) -> list[tuple[DqsSnapshot, float]]:
+    """Last snapshot of each UTC hour or day with the minimum DQS of that interval (ADR-041).
+
+    computed_at stays the time of the chosen snapshot, not the start of the interval; dqs_min keeps
+    a short drop below the alert threshold visible on a chart with one point per interval.
+    """
+    # computed_at is naive UTC, so date_trunc yields UTC intervals; bucket is a bound parameter.
+    interval = func.date_trunc(bucket, DqsSnapshot.computed_at)
+    ranked = (
+        select(
+            DqsSnapshot.id,
+            func.row_number()
+            .over(
+                partition_by=interval,
+                order_by=(DqsSnapshot.computed_at.desc(), DqsSnapshot.id.desc()),
+            )
+            .label("position"),
+            func.min(DqsSnapshot.dqs).over(partition_by=interval).label("dqs_min"),
+        )
+        .where(*conditions)
+        .subquery()
+    )
+    query = (
+        select(DqsSnapshot, ranked.c.dqs_min)
+        .join(ranked, ranked.c.id == DqsSnapshot.id)
+        .where(ranked.c.position == 1)
+        .order_by(DqsSnapshot.computed_at, DqsSnapshot.id)
+    )
+    return [(snapshot, dqs_min) for snapshot, dqs_min in db.execute(query)]

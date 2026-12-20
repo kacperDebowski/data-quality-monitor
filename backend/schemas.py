@@ -448,6 +448,9 @@ class DqsSnapshotResponse(BaseModel):
     computed_at: datetime
     dqs: float
     dimension_scores: dict[QualityDimension, float]
+    dqs_min: float | None = Field(
+        None, description="Minimalne DQS w przedziale; tylko przy parametrze bucket"
+    )
 
 
 class QualityGroupResponse(BaseModel):

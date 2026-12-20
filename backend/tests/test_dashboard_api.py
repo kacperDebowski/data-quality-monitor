@@ -231,3 +231,138 @@ def test_rule_history_supports_offset_and_time_range(client, session_factory, sc
 @pytest.mark.parametrize("path", ["dashboard", "dqs/trend", "quality", "executions"])
 def test_unknown_connection_returns_404(client, path):
     assert client.get(f"/connections/999/{path}").status_code == 404
+
+
+# --- Aggregated DQS trend: the bucket parameter (ADR-041) ---
+
+DAY = datetime(2026, 3, 10)
+
+
+@pytest.fixture
+def trend_sources(session_factory):
+    """Two sources; the second only checks that its snapshots never leak into the first."""
+    with session_factory() as db:
+        connections = [
+            models.DatabaseConnection(
+                name=name, connection_uri_encrypted=encrypt_connection_uri("postgresql://x/y")
+            )
+            for name in ("trend", "inne")
+        ]
+        db.add_all(connections)
+        db.commit()
+        return connections[0].id, connections[1].id
+
+
+def add_snapshots(session_factory, database_id, points):
+    """points: (time offset from DAY, dqs); dimension_scores mirror dqs to identify the snapshot."""
+    with session_factory() as db:
+        for offset, dqs in points:
+            db.add(
+                models.DqsSnapshot(
+                    database_id=database_id,
+                    computed_at=DAY + offset,
+                    dqs=dqs,
+                    dimension_scores={"completeness": dqs},
+                )
+            )
+        db.commit()
+
+
+def trend(client, database_id, **params):
+    response = client.get(f"/connections/{database_id}/dqs/trend", params=params)
+    assert response.status_code == 200
+    return response.json()
+
+
+def summary(points):
+    return [(point["computed_at"], point["dqs"], point["dqs_min"]) for point in points]
+
+
+def test_daily_trend_keeps_last_snapshot_and_minimum(client, session_factory, trend_sources):
+    source, other = trend_sources
+    add_snapshots(
+        session_factory,
+        source,
+        [
+            (timedelta(hours=10), 0.9),
+            (timedelta(hours=15), 0.7),
+            (timedelta(hours=23, minutes=30), 0.8),
+            (timedelta(days=1, hours=1), 0.95),
+        ],
+    )
+    add_snapshots(session_factory, other, [(timedelta(hours=12), 0.1)])
+
+    points = trend(client, source, bucket="day")
+
+    assert summary(points) == [
+        ("2026-03-10T23:30:00", 0.8, 0.7),
+        ("2026-03-11T01:00:00", 0.95, 0.95),
+    ]
+    assert points[0]["dimension_scores"] == {"completeness": 0.8}
+
+
+def test_hourly_trend_groups_by_hour(client, session_factory, trend_sources):
+    source, _ = trend_sources
+    add_snapshots(
+        session_factory,
+        source,
+        [
+            (timedelta(hours=10, minutes=5), 0.6),
+            (timedelta(hours=10, minutes=40), 0.9),
+            (timedelta(hours=11, minutes=10), 0.85),
+        ],
+    )
+
+    assert summary(trend(client, source, bucket="hour")) == [
+        ("2026-03-10T10:40:00", 0.9, 0.6),
+        ("2026-03-10T11:10:00", 0.85, 0.85),
+    ]
+
+
+def test_equal_times_in_a_bucket_are_resolved_by_id(client, session_factory, trend_sources):
+    source, _ = trend_sources
+    add_snapshots(session_factory, source, [(timedelta(hours=8), 0.5)])
+    add_snapshots(session_factory, source, [(timedelta(hours=8), 0.75)])
+
+    assert summary(trend(client, source, bucket="day")) == [("2026-03-10T08:00:00", 0.75, 0.5)]
+
+
+def test_trend_without_bucket_is_unchanged(client, session_factory, trend_sources):
+    source, _ = trend_sources
+    add_snapshots(session_factory, source, [(timedelta(hours=10), 0.9), (timedelta(hours=15), 0.7)])
+
+    assert summary(trend(client, source)) == [
+        ("2026-03-10T10:00:00", 0.9, None),
+        ("2026-03-10T15:00:00", 0.7, None),
+    ]
+
+
+def test_time_range_is_applied_before_grouping(client, session_factory, trend_sources):
+    source, _ = trend_sources
+    add_snapshots(
+        session_factory,
+        source,
+        [
+            (timedelta(hours=6), 0.2),
+            (timedelta(hours=12), 0.9),
+            (timedelta(hours=18), 0.8),
+            (timedelta(hours=22), 0.3),
+        ],
+    )
+
+    points = trend(
+        client,
+        source,
+        bucket="day",
+        **{"from": "2026-03-10T09:00:00Z", "to": "2026-03-10T20:00:00Z"},
+    )
+
+    assert summary(points) == [("2026-03-10T18:00:00", 0.8, 0.8)]
+
+
+def test_unknown_bucket_is_rejected(client, trend_sources):
+    source, _ = trend_sources
+
+    response = client.get(f"/connections/{source}/dqs/trend", params={"bucket": "week"})
+
+    assert response.status_code == 422
