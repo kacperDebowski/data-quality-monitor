@@ -26,6 +26,6 @@ describe('pluralPl', () => {
 
   it('formats the number with grouping', () => {
     expect(pluralPl(893, 'anomalia', 'anomalie', 'anomalii')).toBe('893 anomalie')
-    expect(pluralPl(1284, 'wykonanie', 'wykonania', 'wykonań')).toBe('1 284 wykonania')
+    expect(pluralPl(1284, 'wykonanie', 'wykonania', 'wykonań')).toBe('1\u00A0284 wykonania')
   })
 })

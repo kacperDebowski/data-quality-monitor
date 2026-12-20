@@ -2,7 +2,7 @@
 
 export const EMPTY_VALUE = '—'
 
-const MINUS_SIGN = '−'
+const MINUS_SIGN = '\u2212'
 
 const intFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0, useGrouping: 'always' })
 

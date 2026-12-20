@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatDuration, formatInt, formatPercent, formatZ } from './format'
 
-const NBSP = ' '
+const NBSP = '\u00A0'
 
 describe('formatPercent', () => {
   it('uses one digit by default and a decimal comma', () => {
@@ -41,14 +41,14 @@ describe('formatInt', () => {
 
 describe('formatZ', () => {
   it('uses two digits and a typographic minus below 10', () => {
-    expect(formatZ(-0.4)).toBe('−0,40')
+    expect(formatZ(-0.4)).toBe('\u22120,40')
     expect(formatZ(1.123)).toBe('1,12')
     expect(formatZ(0)).toBe('0,00')
   })
 
   it('uses one digit from 10 up', () => {
     expect(formatZ(16)).toBe('16,0')
-    expect(formatZ(-12.34)).toBe('−12,3')
+    expect(formatZ(-12.34)).toBe('\u221212,3')
   })
 
   it('does not show a minus for a value that rounds to zero', () => {
