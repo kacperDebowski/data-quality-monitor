@@ -1,9 +1,12 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext'
+import { ADMINS, RULE_EDITORS } from './auth/permissions'
 import { RequireAuth } from './auth/RequireAuth'
 import { RequireRole } from './auth/RequireRole'
 import { AppShell } from './components/layout/AppShell'
+import { ConnectionProvider } from './context/ConnectionContext'
+import { ConnectionsPage } from './pages/ConnectionsPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
@@ -27,17 +30,23 @@ function App() {
           />
         )}
         <Route element={<RequireAuth />}>
-          <Route element={<AppShell />}>
+          <Route
+            element={
+              <ConnectionProvider>
+                <AppShell />
+              </ConnectionProvider>
+            }
+          >
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<PlaceholderPage title="Dashboard jakości danych" />} />
-            <Route path="connections" element={<PlaceholderPage title="Bazy danych" />} />
+            <Route path="connections" element={<ConnectionsPage />} />
             <Route path="rules" element={<PlaceholderPage title="Katalog reguł" />} />
             <Route path="executions" element={<PlaceholderPage title="Historia wykonań" />} />
             <Route path="notifications" element={<PlaceholderPage title="Powiadomienia" />} />
-            <Route element={<RequireRole roles={['steward', 'admin']} />}>
+            <Route element={<RequireRole roles={RULE_EDITORS} />}>
               <Route path="profiling" element={<PlaceholderPage title="Profilowanie danych" />} />
             </Route>
-            <Route element={<RequireRole roles={['admin']} />}>
+            <Route element={<RequireRole roles={ADMINS} />}>
               <Route path="users" element={<PlaceholderPage title="Użytkownicy" />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button } from './Button'
+import { InlineAlert } from './InlineAlert'
 
 interface ConfirmDialogProps {
   open: boolean
@@ -9,8 +10,12 @@ interface ConfirmDialogProps {
   cancelLabel?: string
   /** Destructive actions use the danger button. */
   tone?: 'danger' | 'primary'
-  /** May return a promise; both buttons stay disabled until it settles. */
+  /**
+   * May return a promise; both buttons stay disabled until it settles. The caller handles API errors
+   * itself and passes the message in `error`; the dialog then stays open so the user can retry or cancel.
+   */
   onConfirm: () => void | Promise<void>
+  error?: string | null
   onCancel: () => void
 }
 
@@ -27,6 +32,7 @@ export function ConfirmDialog({
   tone = 'danger',
   onConfirm,
   onCancel,
+  error,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -78,6 +84,7 @@ export function ConfirmDialog({
         <div id={descriptionId} className="text-[13px] text-zinc-300">
           {description}
         </div>
+        {error && <InlineAlert tone="error">{error}</InlineAlert>}
         <div className="flex justify-end gap-2">
           <Button ref={cancelRef} onClick={onCancel} disabled={busy}>
             {cancelLabel}

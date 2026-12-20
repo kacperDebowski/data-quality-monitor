@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { formatDuration, formatInt, formatPercent, formatZ } from './format'
+import {
+  formatDuration,
+  formatInt,
+  formatPercent,
+  formatZ,
+  fractionToPercentInput,
+  percentInputToFraction,
+} from './format'
 
 const NBSP = '\u00A0'
 
@@ -65,5 +72,42 @@ describe('formatDuration', () => {
     expect(formatDuration(412)).toBe('412 ms')
     expect(formatDuration(30012)).toBe(`30${NBSP}012 ms`)
     expect(formatDuration(null)).toBe('—')
+  })
+})
+
+describe('percentInputToFraction', () => {
+  it('converts percent to a fraction', () => {
+    expect(percentInputToFraction('90')).toEqual({ ok: true, value: 0.9 })
+    expect(percentInputToFraction('90.5')).toEqual({ ok: true, value: 0.905 })
+    expect(percentInputToFraction(' 0,1 ')).toEqual({ ok: true, value: 0.001 })
+    expect(percentInputToFraction('100')).toEqual({ ok: true, value: 1 })
+    expect(percentInputToFraction('0')).toEqual({ ok: true, value: 0 })
+  })
+
+  it('treats an empty field as null', () => {
+    expect(percentInputToFraction('')).toEqual({ ok: true, value: null })
+    expect(percentInputToFraction('   ')).toEqual({ ok: true, value: null })
+  })
+
+  it('rejects values outside 0-100 and text', () => {
+    expect(percentInputToFraction('120')).toEqual({
+      ok: false,
+      error: 'Wartość musi mieścić się w zakresie od 0 do 100.',
+    })
+    expect(percentInputToFraction('-1').ok).toBe(false)
+    expect(percentInputToFraction('abc')).toEqual({ ok: false, error: 'Podaj liczbę od 0 do 100.' })
+  })
+})
+
+describe('fractionToPercentInput', () => {
+  it('converts a fraction to percent without binary noise', () => {
+    expect(fractionToPercentInput(0.9)).toBe('90')
+    expect(fractionToPercentInput(0.905)).toBe('90.5')
+    expect(fractionToPercentInput(0.07)).toBe('7')
+    expect(fractionToPercentInput(1)).toBe('100')
+  })
+
+  it('returns an empty field for null', () => {
+    expect(fractionToPercentInput(null)).toBe('')
   })
 })

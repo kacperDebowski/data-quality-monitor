@@ -63,3 +63,32 @@ export function formatZ(z: number | null | undefined): string {
 export function formatDuration(ms: number | null | undefined): string {
   return isMissing(ms) ? EMPTY_VALUE : `${formatInt(ms)} ms`
 }
+
+export type PercentInputResult = { ok: true; value: number | null } | { ok: false; error: string }
+
+/**
+ * Form field in percent (0-100) to the API fraction (0-1); an empty field means null (e.g. alert off).
+ * Accepts a decimal comma, since users type Polish numbers.
+ */
+export function percentInputToFraction(text: string): PercentInputResult {
+  const normalized = text.trim().replace(',', '.')
+  if (normalized === '') {
+    return { ok: true, value: null }
+  }
+  const percent = Number(normalized)
+  if (!Number.isFinite(percent)) {
+    return { ok: false, error: 'Podaj liczbę od 0 do 100.' }
+  }
+  if (percent < 0 || percent > 100) {
+    return { ok: false, error: 'Wartość musi mieścić się w zakresie od 0 do 100.' }
+  }
+  return { ok: true, value: Number((percent / 100).toFixed(6)) }
+}
+
+/** API fraction to a form field value in percent; rounding hides binary noise (0.9 * 100 = 90.00000000000001). */
+export function fractionToPercentInput(fraction: number | null | undefined): string {
+  if (isMissing(fraction)) {
+    return ''
+  }
+  return String(Number((fraction * 100).toFixed(4)))
+}

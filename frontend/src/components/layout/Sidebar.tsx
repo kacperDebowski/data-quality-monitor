@@ -1,6 +1,10 @@
 import { NavLink } from 'react-router-dom'
 import type { Role } from '../../api/types'
+import { ADMINS, RULE_EDITORS, hasRole } from '../../auth/permissions'
 import { useAuth } from '../../auth/useAuth'
+import { useConnections } from '../../context/useConnections'
+import { Select } from '../ui/Select'
+import { Skeleton } from '../ui/Skeleton'
 import { Logo } from './Logo'
 
 interface NavItem {
@@ -15,10 +19,44 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/connections', label: 'Bazy danych' },
   { to: '/rules', label: 'Katalog reguł' },
   { to: '/executions', label: 'Historia wykonań' },
-  { to: '/profiling', label: 'Profilowanie', roles: ['steward', 'admin'] },
+  { to: '/profiling', label: 'Profilowanie', roles: RULE_EDITORS },
   { to: '/notifications', label: 'Powiadomienia' },
-  { to: '/users', label: 'Użytkownicy', roles: ['admin'] },
+  { to: '/users', label: 'Użytkownicy', roles: ADMINS },
 ]
+
+function SourceSwitch() {
+  const { connections, loading, error, selectedId, select } = useConnections()
+
+  if (loading && connections.length === 0) {
+    return (
+      <div className="flex flex-col gap-1.5 px-1.5">
+        <span className="text-[11px] font-medium tracking-[0.06em] text-zinc-400 uppercase">Baza danych</span>
+        <Skeleton className="h-10 w-full" />
+      </div>
+    )
+  }
+  if (connections.length === 0) {
+    return (
+      <div className="flex flex-col gap-1.5 px-1.5">
+        <span className="text-[11px] font-medium tracking-[0.06em] text-zinc-400 uppercase">Baza danych</span>
+        <span className="text-[13px] text-zinc-400" title={error?.message}>
+          {error ? 'Nie udało się pobrać źródeł.' : 'Brak źródeł danych'}
+        </span>
+      </div>
+    )
+  }
+  return (
+    <div className="px-1.5">
+      <Select
+        label="Baza danych"
+        labelVariant="section"
+        options={connections.map((connection) => ({ value: String(connection.id), label: connection.name }))}
+        value={selectedId === null ? '' : String(selectedId)}
+        onChange={(event) => select(Number(event.target.value))}
+      />
+    </div>
+  )
+}
 
 // "anna.nowak@firma.pl" -> "AN", "admin@example.com" -> "AD".
 function initialsFromEmail(email: string): string {
@@ -32,7 +70,7 @@ export function Sidebar() {
   if (!user) {
     return null
   }
-  const items = NAV_ITEMS.filter((item) => !item.roles || item.roles.includes(user.role))
+  const items = NAV_ITEMS.filter((item) => !item.roles || hasRole(user, item.roles))
 
   return (
     <aside className="border-b border-zinc-800 lg:sticky lg:top-0 lg:h-screen lg:w-[232px] lg:shrink-0 lg:border-r lg:border-b-0">
@@ -44,6 +82,8 @@ export function Sidebar() {
             <span className="text-xs text-zinc-400">Monitor</span>
           </div>
         </div>
+
+        <SourceSwitch />
 
         <ul className="flex flex-col gap-0.5">
           {items.map((item) => (
