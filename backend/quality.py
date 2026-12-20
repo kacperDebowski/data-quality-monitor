@@ -90,6 +90,33 @@ def active_rules(db: Session, database_id: int) -> list[ValidationRule]:
     return list(db.scalars(query))
 
 
+def _latest_per_rule(
+    db: Session, conditions: list, join_rules: bool
+) -> dict[int, RuleExecutionHistory]:
+    # One query for any number of rules; ix_rule_execution_history_rule_time serves the window.
+    ranked = select(
+        RuleExecutionHistory.id,
+        func.row_number()
+        .over(
+            partition_by=RuleExecutionHistory.rule_id,
+            order_by=(
+                RuleExecutionHistory.execution_time.desc(),
+                RuleExecutionHistory.id.desc(),
+            ),
+        )
+        .label("position"),
+    )
+    if join_rules:
+        ranked = ranked.join(ValidationRule, ValidationRule.id == RuleExecutionHistory.rule_id)
+    ranked = ranked.where(*conditions).subquery()
+    query = (
+        select(RuleExecutionHistory)
+        .join(ranked, ranked.c.id == RuleExecutionHistory.id)
+        .where(ranked.c.position == 1)
+    )
+    return {execution.rule_id: execution for execution in db.scalars(query)}
+
+
 def latest_executions(
     db: Session, database_id: int, scored_only: bool
 ) -> dict[int, RuleExecutionHistory]:
@@ -100,29 +127,17 @@ def latest_executions(
             RuleExecutionHistory.status != ExecutionStatus.ERROR,
             RuleExecutionHistory.anomaly_ratio.is_not(None),
         ]
-    ranked = (
-        select(
-            RuleExecutionHistory.id,
-            func.row_number()
-            .over(
-                partition_by=RuleExecutionHistory.rule_id,
-                order_by=(
-                    RuleExecutionHistory.execution_time.desc(),
-                    RuleExecutionHistory.id.desc(),
-                ),
-            )
-            .label("position"),
-        )
-        .join(ValidationRule, ValidationRule.id == RuleExecutionHistory.rule_id)
-        .where(*conditions)
-        .subquery()
-    )
-    query = (
-        select(RuleExecutionHistory)
-        .join(ranked, ranked.c.id == RuleExecutionHistory.id)
-        .where(ranked.c.position == 1)
-    )
-    return {execution.rule_id: execution for execution in db.scalars(query)}
+    return _latest_per_rule(db, conditions, join_rules=True)
+
+
+def latest_executions_of_rules(
+    db: Session, rule_ids: Iterable[int]
+) -> dict[int, RuleExecutionHistory]:
+    """Last execution of any status (ERROR included) for each of the given rules (ADR-041)."""
+    ids = list(rule_ids)
+    if not ids:
+        return {}
+    return _latest_per_rule(db, [RuleExecutionHistory.rule_id.in_(ids)], join_rules=False)
 
 
 def scored_rules(db: Session, database_id: int) -> list[ScoredRule]:

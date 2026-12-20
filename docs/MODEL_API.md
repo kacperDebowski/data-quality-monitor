@@ -149,8 +149,9 @@ Wszystkie endpointy poza `POST /auth/login` wymagają uwierzytelnienia JWT (ADR-
 
 ### 4.1. Istniejące (rozszerzone)
 
-- `GET/POST/DELETE /connections/`: odpowiedzi zawierają URI z zamaskowanym hasłem (nigdy jawne hasło).
+- `GET/POST/DELETE /connections/`: odpowiedzi zawierają URI z zamaskowanym hasłem (nigdy jawne hasło). `GET /connections/` zwraca listę posortowaną po `id`, więc kolejność nie zmienia się po edycji połączenia.
 - `GET/POST/DELETE /rules/`: pola z sekcji 1.1.
+- `GET /rules/`: każda reguła na liście ma dodatkowo pole `last_execution`, czyli ostatnie wykonanie dowolnego statusu (także `ERROR`) według `execution_time DESC, id DESC`, albo `null`, gdy reguła nie była uruchamiana (ADR-041). Ostatnie wykonania całej strony wyników są pobierane jednym zapytaniem z funkcją okna, więc liczba zapytań nie zależy od liczby reguł. `GET /rules/{id}`, `POST /rules/` i `PATCH /rules/{id}` zwracają regułę bez tego pola.
 - `POST /rules/{id}/execute`: zwraca `queued` i `task_id`, wykonanie ma `trigger = MANUAL`.
 - `GET /rules/{id}/history`: nowe parametry `limit`, `offset`, `from`, `to`.
 

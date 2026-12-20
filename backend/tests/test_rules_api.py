@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.exc import DatabaseError
 
 import models
@@ -521,3 +522,149 @@ def test_rules_filtered_by_dimension_and_activity(client, filtered_rules):
 
 def test_invalid_dimension_filter_is_rejected(client):
     assert client.get("/rules/", params={"dimension": "unknown"}).status_code == 422
+
+
+# --- last_execution in GET /rules/ (ADR-041) ---
+
+BASE_TIME = datetime(2026, 12, 1, 12, 0)
+
+
+def add_execution(session_factory, rule_id, status, minutes=0, **fields):
+    with session_factory() as db:
+        execution = models.RuleExecutionHistory(
+            rule_id=rule_id,
+            execution_time=BASE_TIME + timedelta(minutes=minutes),
+            status=status,
+            trigger=models.ExecutionTrigger.MANUAL,
+            **fields,
+        )
+        db.add(execution)
+        db.commit()
+        return execution.id
+
+
+def listed_rules(client, **params):
+    response = client.get("/rules/", params=params)
+    assert response.status_code == 200
+    return {rule["id"]: rule for rule in response.json()}
+
+
+def test_rule_without_executions_has_null_last_execution(client, database_id):
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    assert listed_rules(client)[rule_id]["last_execution"] is None
+
+
+def test_last_execution_is_the_newest_of_any_status(client, database_id, session_factory):
+    rule_id = create_rule(client, database_id).json()["id"]
+    add_execution(
+        session_factory,
+        rule_id,
+        models.ExecutionStatus.SUCCESS,
+        minutes=0,
+        anomaly_count=0,
+        rows_scanned=6,
+        anomaly_ratio=0.0,
+    )
+    error_id = add_execution(
+        session_factory,
+        rule_id,
+        models.ExecutionStatus.ERROR,
+        minutes=5,
+        error_message="Nie udało się połączyć ze źródłem.",
+    )
+
+    last = listed_rules(client)[rule_id]["last_execution"]
+
+    assert last["id"] == error_id
+    assert last["status"] == "error"
+    assert last["error_message"] == "Nie udało się połączyć ze źródłem."
+    assert last["anomaly_count"] is None
+    assert last["rows_scanned"] is None
+    assert last["anomaly_ratio"] is None
+    assert last["is_outlier"] is False
+
+
+def test_equal_execution_times_are_resolved_by_id(client, database_id, session_factory):
+    rule_id = create_rule(client, database_id).json()["id"]
+    add_execution(session_factory, rule_id, models.ExecutionStatus.SUCCESS, minutes=1)
+    later_id = add_execution(session_factory, rule_id, models.ExecutionStatus.FAILED, minutes=1)
+
+    assert listed_rules(client)[rule_id]["last_execution"]["id"] == later_id
+
+
+def test_each_rule_gets_its_own_last_execution(client, filtered_rules, session_factory):
+    database_id, _, ids = filtered_rules
+    email_run = add_execution(session_factory, ids["email"], models.ExecutionStatus.SUCCESS)
+    inactive_run = add_execution(
+        session_factory, ids["inactive"], models.ExecutionStatus.FAILED, minutes=3
+    )
+
+    rules = listed_rules(client)
+
+    assert rules[ids["email"]]["last_execution"]["id"] == email_run
+    assert rules[ids["inactive"]]["last_execution"]["id"] == inactive_run
+    assert rules[ids["countries"]]["last_execution"] is None
+    assert rules[ids["other_db"]]["last_execution"] is None
+    # Filters and paging keep working and still carry the last execution.
+    inactive_only = listed_rules(client, database_id=database_id, is_active=False)
+    assert list(inactive_only) == [ids["inactive"]]
+    assert inactive_only[ids["inactive"]]["last_execution"]["status"] == "failed"
+    assert list(listed_rules(client, dimension="uniqueness")) == [ids["inactive"]]
+    assert list(listed_rules(client, table="dq_source.customers", skip=1, limit=1)) == [
+        ids["inactive"]
+    ]
+
+
+def count_list_queries(client, engine):
+    statements = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        response = client.get("/rules/")
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert response.status_code == 200
+    return len(response.json()), len(statements)
+
+
+def add_rules_with_history(session_factory, database_id, count):
+    with session_factory() as db:
+        for index in range(count):
+            rule = models.ValidationRule(
+                database_id=database_id,
+                name=f"Reguła {index}",
+                rule_type=models.RuleType.BUILT_IN,
+                check_type=models.CheckType.NULL_CHECK,
+                target_table="dq_source.customers",
+                target_column="email",
+                dimension=models.QualityDimension.COMPLETENESS,
+            )
+            db.add(rule)
+            db.flush()
+            for minutes in range(3):
+                db.add(
+                    models.RuleExecutionHistory(
+                        rule_id=rule.id,
+                        execution_time=BASE_TIME + timedelta(minutes=minutes),
+                        status=models.ExecutionStatus.SUCCESS,
+                        trigger=models.ExecutionTrigger.SCHEDULED,
+                    )
+                )
+        db.commit()
+
+
+def test_rule_list_query_count_does_not_grow_with_rules(
+    client, database_id, session_factory, migrated_engine
+):
+    add_rules_with_history(session_factory, database_id, 2)
+    rules_before, queries_before = count_list_queries(client, migrated_engine)
+
+    add_rules_with_history(session_factory, database_id, 4)
+    rules_after, queries_after = count_list_queries(client, migrated_engine)
+
+    assert (rules_before, rules_after) == (2, 6)
+    assert queries_after == queries_before

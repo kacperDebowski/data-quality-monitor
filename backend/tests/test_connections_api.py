@@ -36,6 +36,16 @@ def test_list_connections_returns_masked_uris(client):
     assert "s3cret" not in response.text
 
 
+def test_list_order_by_id_survives_an_update(client):
+    first_id = create_connection(client).json()["id"]
+    second_id = create_connection(client).json()["id"]
+
+    patched = client.patch(f"/connections/{first_id}", json={"name": "Zmieniona nazwa"})
+
+    assert patched.status_code == 200
+    assert [c["id"] for c in client.get("/connections/").json()] == [first_id, second_id]
+
+
 def test_create_connection_rejects_malformed_uri(client):
     response = create_connection(client, uri="to nie jest uri")
 

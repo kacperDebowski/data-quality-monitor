@@ -15,8 +15,10 @@ from models import (
     ExecutionTrigger,
     NotificationKind,
     QualityDimension,
+    RuleExecutionHistory,
     RuleType,
     UserRole,
+    ValidationRule,
 )
 
 # --- Users and authentication (ADR-018, ADR-026) ---
@@ -400,6 +402,21 @@ class RuleExecutionHistoryResponse(BaseModel):
     zscore: float | None = None
     is_outlier: bool = False
     error_message: str | None = None
+
+
+class ValidationRuleListItem(ValidationRuleResponse):
+    """Rule on the list with its last execution of any status; null when never run (ADR-041)."""
+
+    last_execution: RuleExecutionHistoryResponse | None = None
+
+    @classmethod
+    def from_rule(
+        cls, rule: ValidationRule, execution: RuleExecutionHistory | None
+    ) -> "ValidationRuleListItem":
+        item = cls.model_validate(rule)
+        if execution is not None:
+            item.last_execution = RuleExecutionHistoryResponse.model_validate(execution)
+        return item
 
 
 # --- Data Quality Score and dashboards (ADR-012, ADR-021) ---

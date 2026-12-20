@@ -49,7 +49,14 @@ def create_connection(connection: schemas.DatabaseConnectionCreate, db: Session 
 )
 def read_connections(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
     """Zwraca listę wszystkich zapisanych połączeń."""
-    connections = db.query(models.DatabaseConnection).offset(skip).limit(limit).all()
+    # Without ORDER BY PostgreSQL may move an updated row to the end of the list.
+    connections = (
+        db.query(models.DatabaseConnection)
+        .order_by(models.DatabaseConnection.id)
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
     return [schemas.DatabaseConnectionResponse.from_model(c) for c in connections]
 
 

@@ -101,7 +101,7 @@ Zgodnie z zasadą „najpierw model danych i API, potem implementacja” poniżs
 | `DELETE /connections/{id}` | admin | | `{status, message}`; usuwa także reguły |
 | `POST /connections/{id}/test` | steward, admin | | `{connection_id, ok, message, server_version, duration_ms}` (niedostępne źródło to `ok: false`, nie błąd HTTP) |
 | `GET /connections/{id}/schema` | steward, admin | | `{connection_id, tables: [{schema_name, name, qualified_name, table_type, columns: [{name, data_type}]}]}`; 502, gdy źródło nie odpowiada |
-| `GET /rules/` | zalogowany | `database_id`, `table`, `dimension`, `is_active`, `skip`, `limit` (domyślnie 100, bez górnego limitu) | lista reguł (po B1 z `last_execution`) |
+| `GET /rules/` | zalogowany | `database_id`, `table`, `dimension`, `is_active`, `skip`, `limit` (domyślnie 100, bez górnego limitu) | lista reguł z `last_execution` (ostatnie wykonanie dowolnego statusu albo `null`) |
 | `POST /rules/` | steward, admin | patrz 5.4 | reguła |
 | `GET /rules/{id}` | zalogowany | | reguła |
 | `PATCH /rules/{id}` | steward, admin | tylko `name, description, dimension, max_anomaly_ratio, weight, interval_minutes, is_active`; inne pola dają 422 | reguła |

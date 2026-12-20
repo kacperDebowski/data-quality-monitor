@@ -17,6 +17,7 @@ from dependencies import (
     time_range_filters,
 )
 from introspection import IdentifierError, TableName, verify_rule_identifiers
+from quality import latest_executions_of_rules
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
@@ -49,7 +50,7 @@ def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db
     return db_rule
 
 
-@router.get("/rules/", response_model=list[schemas.ValidationRuleResponse], tags=["Rules"])
+@router.get("/rules/", response_model=list[schemas.ValidationRuleListItem], tags=["Rules"])
 def read_rules(
     skip: int = 0,
     limit: int = 100,
@@ -61,7 +62,7 @@ def read_rules(
     is_active: bool | None = None,
     db: Session = Depends(get_db),
 ):
-    """Zwraca listę reguł z opcjonalnym filtrem bazy, tabeli, wymiaru i aktywności."""
+    """Zwraca listę reguł (z ostatnim wykonaniem) z filtrem bazy, tabeli, wymiaru i aktywności."""
     rule = models.ValidationRule
     filters = []
     if database_id is not None:
@@ -74,7 +75,10 @@ def read_rules(
     if is_active is not None:
         filters.append(rule.is_active.is_(is_active))
     query = select(rule).where(*filters).order_by(rule.id).offset(skip).limit(limit)
-    return list(db.scalars(query))
+    rules = list(db.scalars(query))
+    # A second query for the whole page instead of one per rule (ADR-041).
+    latest = latest_executions_of_rules(db, (item.id for item in rules))
+    return [schemas.ValidationRuleListItem.from_rule(item, latest.get(item.id)) for item in rules]
 
 
 @router.get("/rules/{rule_id}", response_model=schemas.ValidationRuleResponse, tags=["Rules"])
