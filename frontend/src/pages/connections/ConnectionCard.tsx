@@ -132,6 +132,8 @@ export function ConnectionCard({ connection, canTest, canManage }: ConnectionCar
       reloadConnections()
     } catch (error) {
       setDeleteError(normalizeError(error).message)
+      // The source may already be gone (404 after deletion elsewhere); a fresh list drops the stale card.
+      reloadConnections()
     }
   }
 
@@ -194,7 +196,7 @@ export function ConnectionCard({ connection, canTest, canManage }: ConnectionCar
       )}
 
       {editing ? (
-        <form onSubmit={handleSave} className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/40 p-4">
+        <form onSubmit={handleSave} noValidate className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/40 p-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Input label="Nazwa" value={editName} onChange={(event) => setEditName(event.target.value)} required />
             <Input
