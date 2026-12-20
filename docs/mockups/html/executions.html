@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Historia wykonań</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"><style>
+
+body{margin:0;background:#09090b}
+a{color:#7dd3fc}a:hover{color:#bae6fd}
+.card{background:#18181b;border:1px solid #27272a;border-radius:12px;padding:20px;box-sizing:border-box;min-width:0}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px}
+.in{background:#09090b;border:1px solid #3f3f46;border-radius:8px;color:#fafafa;font:inherit;font-size:13px;padding:9px 10px;min-height:40px;box-sizing:border-box;width:100%}
+.lb{font-size:12px;font-weight:500;color:#d4d4d8}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:500;color:#a1a1aa;font-size:12px;padding:10px 8px;border-bottom:1px solid #27272a}
+.t td{padding:10px 8px;border-bottom:1px solid #27272a;vertical-align:top}
+.t tbody tr:last-child td{border-bottom:none}
+.t .mono{font-size:11.5px}
+.t td.mono{white-space:nowrap}
+
+</style></head><body>
+
+
+<div style="min-height: 100vh; background: #09090b; color: #e4e4e7; font-family: Inter, system-ui, sans-serif; display: flex; flex-wrap: wrap">
+<div style="flex: 1 1 232px; max-width: 100%; background: #09090b; border-right: 1px solid #27272a"><div style="height: 100%;"><nav aria-label="Nawigacja główna" style="box-sizing: border-box; width: 100%; min-height: 100%; background: #09090b; padding: 22px 14px; display: flex; flex-direction: column; gap: 22px; font-family: Inter, system-ui, sans-serif; color: #e4e4e7">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 6px">
+<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="0.5" y="0.5" width="27" height="27" rx="7" fill="#18181b" stroke="#3f3f46"></rect><path d="M7 18l4-5 4 3 6-8" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<div style="display: flex; flex-direction: column; line-height: 1.2">
+<span style="font-weight: 600; font-size: 14px">Data Quality</span>
+<span style="font-size: 12px; color: #a1a1aa">Monitor</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 0 6px">
+<label for="db-select" style="font-size: 11px; font-weight: 500; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.06em">Baza danych</label>
+<select id="db-select" style="background: #18181b; color: #fafafa; border: 1px solid #3f3f46; border-radius: 8px; padding: 10px; font: inherit; font-size: 13px; min-height: 40px">
+<option>Hurtownia produkcyjna</option>
+<option>CRM — środowisko testowe</option>
+</select>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+
+<a href="Main.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #a1a1aa;">
+<span>Dashboard</span>
+
+</a>
+
+<a href="Connections.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #a1a1aa;">
+<span>Bazy danych</span>
+
+</a>
+
+<a href="Rules.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #a1a1aa;">
+<span>Katalog reguł</span>
+
+</a>
+
+<a href="Executions.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; text-decoration: none; background: #27272a; color: #fafafa; font-weight: 500;">
+<span>Historia wykonań</span>
+
+</a>
+
+<a href="Profiling.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #a1a1aa;">
+<span>Profilowanie</span>
+
+</a>
+
+<a href="Notifications.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #a1a1aa;">
+<span>Powiadomienia</span>
+<span style="background: #38bdf8; color: #082f49; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px">3</span>
+</a>
+
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #a1a1aa;">
+<span>Użytkownicy (ADMIN)</span>
+
+</a>
+
+</div>
+<div style="margin-top: auto; border-top: 1px solid #27272a; padding: 16px 6px 0; display: flex; align-items: center; gap: 10px">
+<div aria-hidden="true" style="width: 34px; height: 34px; border-radius: 999px; background: #27272a; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: #e4e4e7">AN</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">anna.nowak@firma.pl</span>
+<span style="font-size: 11px; color: #a1a1aa">Rola: STEWARD · <a href="#" style="color: #a1a1aa">Wyloguj</a></span>
+</div>
+</div>
+</nav></div></div>
+<main style="flex: 999 1 560px; min-width: 0; padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+
+<header style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; color: #a1a1aa">Hurtownia produkcyjna</span>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600">Historia wykonań</h1>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<section class="card" style="flex: 999 1 660px; display: flex; flex-direction: column; gap: 14px; padding: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 4px; width: 150px"><label for="e-st" class="lb">Status</label><select id="e-st" class="in"><option>Wszystkie</option><option>SUCCESS</option><option>FAILED</option><option>ERROR</option></select></div>
+<div style="display: flex; flex-direction: column; gap: 4px; width: 160px"><label for="e-from" class="lb">Od</label><input id="e-from" class="in" type="date" value="2026-12-14"></div>
+<div style="display: flex; flex-direction: column; gap: 4px; width: 160px"><label for="e-to" class="lb">Do</label><input id="e-to" class="in" type="date" value="2026-12-14"></div>
+<span style="margin-left: auto; font-size: 12px; color: #a1a1aa; padding-bottom: 12px">1–10 z 1 284</span>
+</div>
+<div style="overflow-x: auto">
+<table class="t">
+<thead><tr><th scope="col" style="width: 10%">Czas</th><th scope="col" style="width: 26%">Reguła i cel</th><th scope="col" style="width: 11%">Wyzwalacz</th><th scope="col" style="width: 10%">Status</th><th scope="col" style="width: 14%">Anomalie</th><th scope="col" style="width: 9%">Odsetek</th><th scope="col" style="width: 12%">z-score</th><th scope="col" style="width: 8%">Czas skanu</th></tr></thead>
+<tbody>
+<tr><td class="mono" style="background: rgba(56,189,248,0.06)">14:02:00</td><td style="background: rgba(56,189,248,0.06)"><div style="display: flex; flex-direction: column; gap: 2px"><span>Format adresu e-mail</span><span class="mono" style="color: #a1a1aa">customers.email</span></div></td><td style="background: rgba(56,189,248,0.06)">SCHEDULED</td><td style="background: rgba(56,189,248,0.06)"><span style="font-size: 11px; font-weight: 600; color: #fdba74; background: rgba(251,146,60,0.12); border-radius: 6px; padding: 2px 7px">FAILED</span></td><td style="background: rgba(56,189,248,0.06)">268 / 6 540</td><td style="background: rgba(56,189,248,0.06)">4,10%</td><td style="background: rgba(56,189,248,0.06)"><div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start"><b style="font-weight: 600">16,0</b><span style="font-size: 11px; font-weight: 600; color: #082f49; background: #38bdf8; border-radius: 6px; padding: 1px 6px">ODCHYLENIE</span></div></td><td style="background: rgba(56,189,248,0.06)">412 ms</td></tr>
+<tr><td class="mono">14:01:00</td><td><div style="display: flex; flex-direction: column; gap: 2px"><span>Unikalne numery zamówień</span><span class="mono" style="color: #a1a1aa">orders.order_number</span></div></td><td>SCHEDULED</td><td><span style="font-size: 11px; font-weight: 600; color: #5eead4; background: rgba(45,212,191,0.12); border-radius: 6px; padding: 2px 7px">SUCCESS</span></td><td>37 / 18 920</td><td>0,20%</td><td>0,31</td><td>188 ms</td></tr>
+<tr><td class="mono">14:00:00</td><td><div style="display: flex; flex-direction: column; gap: 4px"><span>Spójność sumy zamówienia</span><span class="mono" style="color: #a1a1aa">orders · CUSTOM_SQL</span><span style="font-size: 12px; color: #fda4af">Błąd bazy źródłowej: canceling statement due to statement timeout</span></div></td><td>SCHEDULED</td><td><span style="font-size: 11px; font-weight: 600; color: #fda4af; background: rgba(251,113,133,0.12); border-radius: 6px; padding: 2px 7px">ERROR</span></td><td>—</td><td>—</td><td>—</td><td>30 012 ms</td></tr>
+<tr><td class="mono">13:58:14</td><td><div style="display: flex; flex-direction: column; gap: 2px"><span>Brakujące numery PESEL</span><span class="mono" style="color: #a1a1aa">customers.pesel</span></div></td><td>MANUAL</td><td><span style="font-size: 11px; font-weight: 600; color: #fdba74; background: rgba(251,146,60,0.12); border-radius: 6px; padding: 2px 7px">FAILED</span></td><td>412 / 6 540</td><td>6,30%</td><td>0,85</td><td>96 ms</td></tr>
+<tr><td class="mono">13:55:00</td><td><div style="display: flex; flex-direction: column; gap: 2px"><span>Ilość pozycji w zakresie</span><span class="mono" style="color: #a1a1aa">order_items.quantity</span></div></td><td>SCHEDULED</td><td><span style="font-size: 11px; font-weight: 600; color: #5eead4; background: rgba(45,212,191,0.12); border-radius: 6px; padding: 2px 7px">SUCCESS</span></td><td>22 / 48 210</td><td>0,05%</td><td>−0,40</td><td>640 ms</td></tr>
+<tr><td class="mono">13:30:00</td><td><div style="display: flex; flex-direction: column; gap: 2px"><span>Zamówienia bez klienta</span><span class="mono" style="color: #a1a1aa">orders.customer_id → customers.id</span></div></td><td>SCHEDULED</td><td><span style="font-size: 11px; font-weight: 600; color: #fdba74; background: rgba(251,146,60,0.12); border-radius: 6px; padding: 2px 7px">FAILED</span></td><td>96 / 18 920</td><td>0,51%</td><td>1,12</td><td>1 204 ms</td></tr>
+<tr><td class="mono">13:02:00</td><td><div style="display: flex; flex-direction: column; gap: 2px"><span>Format adresu e-mail</span><span class="mono" style="color: #a1a1aa">customers.email</span></div></td><td>SCHEDULED</td><td><span style="font-size: 11px; font-weight: 600; color: #5eead4; background: rgba(45,212,191,0.12); border-radius: 6px; padding: 2px 7px">SUCCESS</span></td><td>32 / 6 540</td><td>0,49%</td><td>−0,45</td><td>398 ms</td></tr>
+<tr><td class="mono">13:00:00</td><td><div style="display: flex; flex-direction: column; gap: 2px"><span>Unikalny e-mail klienta</span><span class="mono" style="color: #a1a1aa">customers.email</span></div></td><td>SCHEDULED</td><td><span style="font-size: 11px; font-weight: 600; color: #5eead4; background: rgba(45,212,191,0.12); border-radius: 6px; padding: 2px 7px">SUCCESS</span></td><td>0 / 6 540</td><td>0,00%</td><td>0,00</td><td>71 ms</td></tr>
+<tr><td class="mono">12:45:00</td><td><div style="display: flex; flex-direction: column; gap: 2px"><span>Brakujące numery PESEL</span><span class="mono" style="color: #a1a1aa">customers.pesel</span></div></td><td>SCHEDULED</td><td><span style="font-size: 11px; font-weight: 600; color: #fdba74; background: rgba(251,146,60,0.12); border-radius: 6px; padding: 2px 7px">FAILED</span></td><td>410 / 6 532</td><td>6,28%</td><td>0,79</td><td>94 ms</td></tr>
+<tr><td class="mono">12:30:00</td><td><div style="display: flex; flex-direction: column; gap: 2px"><span>Ilość pozycji w zakresie</span><span class="mono" style="color: #a1a1aa">order_items.quantity</span></div></td><td>SCHEDULED</td><td><span style="font-size: 11px; font-weight: 600; color: #5eead4; background: rgba(45,212,191,0.12); border-radius: 6px; padding: 2px 7px">SUCCESS</span></td><td>22 / 48 190</td><td>0,05%</td><td>−0,38</td><td>633 ms</td></tr>
+</tbody>
+</table>
+</div>
+<nav aria-label="Stronicowanie" style="display: flex; justify-content: flex-end; gap: 8px">
+<button type="button" disabled="" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #27272a; background: transparent; color: #a1a1aa; font: inherit; font-size: 13px">Poprzednie</button>
+<button type="button" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #3f3f46; background: #18181b; color: #fafafa; font: inherit; font-size: 13px">Następne</button>
+</nav>
+</section>
+
+<aside class="card" style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 12px; color: #a1a1aa">Szczegóły wykonania · 14:02:00</span>
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Format adresu e-mail</h2>
+<span class="mono" style="color: #a1a1aa">REGEX · public.customers.email</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<div style="background: #09090b; border: 1px solid #27272a; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 11px; color: #a1a1aa">Odsetek anomalii</span><b style="font-size: 18px; font-weight: 600">4,10%</b></div>
+<div style="background: #09090b; border: 1px solid #27272a; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 11px; color: #a1a1aa">z-score</span><b style="font-size: 18px; font-weight: 600; color: #7dd3fc">16,0</b></div>
+<div style="background: #09090b; border: 1px solid #27272a; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 11px; color: #a1a1aa">Średnia (20 wyk.)</span><b style="font-size: 18px; font-weight: 600">0,59%</b></div>
+<div style="background: #09090b; border: 1px solid #27272a; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 11px; color: #a1a1aa">Odch. standardowe</span><b style="font-size: 18px; font-weight: 600">0,22 pp</b></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 500; color: #d4d4d8">Odsetek anomalii: 20 poprzednich wykonań i bieżące</span>
+<div style="position: relative; height: 150px; border-left: 1px solid #27272a; border-bottom: 1px solid #27272a">
+<svg viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Historia odsetka anomalii od 0,28% do 0,95%, bieżące wykonanie 4,10%" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<line x1="0" y1="160" x2="600" y2="160" stroke="#fafafa" stroke-dasharray="5 5" opacity="0.6" vector-effect="non-scaling-stroke"></line>
+<polyline points="0,183.2 30,167.6 60,186 90,162 120,176 150,188.8 180,170.4 210,179.6 240,164.8 270,186.8 300,173.6 330,181.2 360,163.2 390,184.4 420,172 450,178 480,166.8 510,188 540,175.2 570,180.4 600,36" fill="none" stroke="#38bdf8" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"></polyline>
+</svg>
+<div style="position: absolute; left: 100%; top: 18%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 99px; background: #38bdf8; border: 2px solid #18181b"></div>
+<span style="position: absolute; right: 14px; top: 10%; font-size: 11px; color: #7dd3fc">4,10%</span>
+<span style="position: absolute; left: 6px; top: 66%; font-size: 11px; color: #a1a1aa">próg reguły 1,00%</span>
+</div>
+</div>
+<p style="margin: 0; font-size: 12px; color: #a1a1aa; line-height: 1.55">Odchylenie, gdy z &gt; 3 względem 20 poprzednich wykonań bez statusu ERROR (minimum 5). Alarmuje tylko wzrost odsetka anomalii.</p>
+<a href="Notifications.dc.html" style="font-size: 13px">Powiadomienie STATISTICAL_OUTLIER →</a>
+</aside>
+</div>
+
+</main>
+</div>
+
+</body></html>
