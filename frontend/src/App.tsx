@@ -1,16 +1,36 @@
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { AuthProvider } from './auth/AuthContext'
+import { RequireAuth } from './auth/RequireAuth'
+import { RequireRole } from './auth/RequireRole'
+import { AppShell } from './components/layout/AppShell'
+import { LoginPage } from './pages/LoginPage'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { PlaceholderPage } from './pages/PlaceholderPage'
+
 function App() {
   return (
-    <main className="px-8 py-7">
-      <h1 className="text-[26px] font-semibold tracking-tight text-zinc-50">
-        Data Quality Monitor
-      </h1>
-      <p className="mt-2 text-sm text-zinc-400">
-        Podstawa projektu frontendu. Ekrany aplikacji powstaną w kolejnych krokach.
-      </p>
-      <p className="mt-4 font-mono text-[13px] text-sky-300">
-        postgresql+pg8000://127.0.0.1:5433
-      </p>
-    </main>
+    <AuthProvider>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<RequireAuth />}>
+          <Route element={<AppShell />}>
+            <Route index element={<Navigate to="/dashboard" replace />} />
+            <Route path="dashboard" element={<PlaceholderPage title="Dashboard jakości danych" />} />
+            <Route path="connections" element={<PlaceholderPage title="Bazy danych" />} />
+            <Route path="rules" element={<PlaceholderPage title="Katalog reguł" />} />
+            <Route path="executions" element={<PlaceholderPage title="Historia wykonań" />} />
+            <Route path="notifications" element={<PlaceholderPage title="Powiadomienia" />} />
+            <Route element={<RequireRole roles={['steward', 'admin']} />}>
+              <Route path="profiling" element={<PlaceholderPage title="Profilowanie danych" />} />
+            </Route>
+            <Route element={<RequireRole roles={['admin']} />}>
+              <Route path="users" element={<PlaceholderPage title="Użytkownicy" />} />
+            </Route>
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Route>
+      </Routes>
+    </AuthProvider>
   )
 }
 
