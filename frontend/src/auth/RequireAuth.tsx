@@ -1,9 +1,9 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
-import { loginPathWithNext } from './redirect'
+import { loginRedirectPath } from './redirect'
 import { useAuth } from './useAuth'
 
 export function RequireAuth() {
-  const { status } = useAuth()
+  const { status, anonymousReason } = useAuth()
   const location = useLocation()
 
   if (status === 'loading') {
@@ -14,7 +14,7 @@ export function RequireAuth() {
     )
   }
   if (status === 'anonymous') {
-    return <Navigate to={loginPathWithNext(location.pathname + location.search)} replace />
+    return <Navigate to={loginRedirectPath(location.pathname + location.search, anonymousReason)} replace />
   }
   return <Outlet />
 }

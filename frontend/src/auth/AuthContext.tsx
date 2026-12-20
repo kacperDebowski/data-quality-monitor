@@ -1,28 +1,29 @@
 import axios from 'axios'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { getMe, login as requestToken } from '../api/auth'
 import { setUnauthorizedHandler } from '../api/client'
 import type { User } from '../api/types'
+import type { AnonymousReason } from './redirect'
 import { clearToken, getToken, setToken } from './tokenStorage'
 import { AuthContext, type AuthContextValue, type AuthStatus } from './useAuth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const navigate = useNavigate()
   const [user, setUser] = useState<User | null>(null)
   const [status, setStatus] = useState<AuthStatus>(() => (getToken() ? 'loading' : 'anonymous'))
+  const [anonymousReason, setAnonymousReason] = useState<AnonymousReason>('no_session')
 
-  const resetSession = useCallback(() => {
+  // RequireAuth turns the reason into the login address: with `next` for an ended session, without it after logout.
+  const endSession = useCallback((reason: AnonymousReason) => {
     clearToken()
     setUser(null)
+    setAnonymousReason(reason)
     setStatus('anonymous')
   }, [])
 
-  // An expired token only clears the session; RequireAuth then redirects to /login with `next`.
   useEffect(() => {
-    setUnauthorizedHandler(resetSession)
+    setUnauthorizedHandler(() => endSession('no_session'))
     return () => setUnauthorizedHandler(null)
-  }, [resetSession])
+  }, [endSession])
 
   // Restores the session after a page reload from the token kept in sessionStorage.
   useEffect(() => {
@@ -41,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         // A 401 has already cleared the token; other failures keep it for the next attempt.
         setUser(null)
+        setAnonymousReason('no_session')
         setStatus('anonymous')
       })
     return () => controller.abort()
@@ -59,14 +61,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const logout = useCallback(() => {
-    resetSession()
-    navigate('/login', { replace: true })
-  }, [navigate, resetSession])
+  const logout = useCallback(() => endSession('logout'), [endSession])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status, user, login, logout }),
-    [status, user, login, logout],
+    () => ({ status, anonymousReason, user, login, logout }),
+    [status, anonymousReason, user, login, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

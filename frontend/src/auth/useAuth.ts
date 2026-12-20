@@ -1,10 +1,13 @@
 import { createContext, useContext } from 'react'
 import type { User } from '../api/types'
+import type { AnonymousReason } from './redirect'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
 
 export interface AuthContextValue {
   status: AuthStatus
+  /** Meaningful only when status is 'anonymous'. */
+  anonymousReason: AnonymousReason
   user: User | null
   login: (email: string, password: string) => Promise<void>
   logout: () => void
