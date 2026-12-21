@@ -90,6 +90,7 @@ function SourceNotifications({ connection }: { connection: Connection }) {
   const rules = useResource((signal) => listRules(connection.id, signal), [connection.id])
   // Acknowledged cards are replaced with the API response until the next reload brings them anyway.
   const [acknowledged, setAcknowledged] = useState<Notification[]>([])
+  const [announcement, setAnnouncement] = useState('')
 
   const items = acknowledged.reduce(replaceNotification, notifications.data ?? [])
   const ofRule = filterNotifications(items, { unreadOnly: false, ruleId: filters.ruleId })
@@ -116,6 +117,8 @@ function SourceNotifications({ connection }: { connection: Connection }) {
 
   function handleAcknowledged(updated: Notification) {
     setAcknowledged((current) => [...current.filter((item) => item.id !== updated.id), updated])
+    // The button disappears with the acknowledgement, so screen readers hear the outcome here.
+    setAnnouncement('Potwierdzono powiadomienie.')
     refreshUnread()
   }
 
@@ -189,6 +192,9 @@ function SourceNotifications({ connection }: { connection: Connection }) {
         </div>
       )}
       {content}
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
       <div className="flex flex-col gap-1 text-xs text-zinc-400">
         {notifications.data && notifications.data.length >= NOTIFICATION_LIMIT && (
           <p>Pokazano {NOTIFICATION_LIMIT} najnowszych powiadomień.</p>

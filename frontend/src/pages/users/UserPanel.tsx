@@ -29,7 +29,7 @@ interface UserPanelProps {
 
 export function UserPanel({ passwordUser, onCreated, onPasswordChanged, onCancelPassword }: UserPanelProps) {
   return (
-    <div className="lg:sticky lg:top-6">
+    <div className="xl:sticky xl:top-6">
       {passwordUser ? (
         <Card title="Zmiana hasła">
           <PasswordForm key={passwordUser.id} user={passwordUser} onChanged={onPasswordChanged} onCancel={onCancelPassword} />

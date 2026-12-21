@@ -88,7 +88,7 @@ export function RulePanel({
   const schema = useResource((signal) => getSourceSchema(connectionId, signal), [connectionId])
 
   return (
-    <div className="flex flex-col gap-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+    <div className="flex flex-col gap-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
       <div hidden={editingRule !== null}>
         <Card title="Nowa reguła">
           <RuleCreateForm

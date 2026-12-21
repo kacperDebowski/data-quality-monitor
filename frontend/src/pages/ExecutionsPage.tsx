@@ -241,7 +241,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
   const hasNext = filters.page * EXECUTIONS_PAGE_SIZE < total
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
       <Card className="min-w-0">
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-full sm:w-40">
@@ -303,7 +303,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
           </Button>
         </div>
       </Card>
-      <div className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+      <div className="xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
         {selectedEntry ? (
           <ExecutionDetails
             key={selectedEntry.id}

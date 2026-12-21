@@ -347,7 +347,7 @@ function RulesCatalog({ connection }: { connection: Connection }) {
   }
 
   return (
-    <div className={`grid items-start gap-4 ${canEdit ? 'lg:grid-cols-[minmax(0,1fr)_320px]' : ''}`}>
+    <div className={`grid items-start gap-4 ${canEdit ? 'xl:grid-cols-[minmax(0,1fr)_320px]' : ''}`}>
       <Card className="min-w-0">
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-full sm:w-52">

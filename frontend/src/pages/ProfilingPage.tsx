@@ -311,9 +311,9 @@ function SourceProfiling({ connection }: { connection: Connection }) {
           {queuedTask ? `Profilowanie w kolejce, task ${shortTaskId(queuedTask)}.` : announcement}
         </p>
       </Card>
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <Card className="min-w-0">{resultsContent}</Card>
-        <div className="lg:sticky lg:top-6">
+        <div className="xl:sticky xl:top-6">
           {selectedResult ? (
             <DistributionPanel result={selectedResult} />
           ) : (
