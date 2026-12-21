@@ -15,16 +15,25 @@ interface FieldShellProps {
   id: string
   label: string
   labelVariant?: FieldLabelVariant
+  hideLabel?: boolean
   hint?: ReactNode
   error?: string | null
   children: ReactNode
 }
 
 /** Label, control and optional hint or error; the control refers to them through aria-describedby. */
-export function FieldShell({ id, label, labelVariant = 'field', hint, error, children }: FieldShellProps) {
+export function FieldShell({
+  id,
+  label,
+  labelVariant = 'field',
+  hideLabel = false,
+  hint,
+  error,
+  children,
+}: FieldShellProps) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className={LABEL_CLASSES[labelVariant]}>
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : LABEL_CLASSES[labelVariant]}>
         {label}
       </label>
       {children}

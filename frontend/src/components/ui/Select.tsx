@@ -10,6 +10,8 @@ export interface SelectOption {
 interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'children'> {
   label: string
   labelVariant?: FieldLabelVariant
+  /** Keeps the label for screen readers only, e.g. in a table cell whose column header names it. */
+  hideLabel?: boolean
   options: SelectOption[]
   /** Text of an empty first option, e.g. a prompt to choose. */
   placeholder?: string
@@ -17,12 +19,23 @@ interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'chi
   error?: string | null
 }
 
-export function Select({ label, labelVariant, options, placeholder, hint, error, id, className = '', ...props }: SelectProps) {
+export function Select({
+  label,
+  labelVariant,
+  hideLabel = false,
+  options,
+  placeholder,
+  hint,
+  error,
+  id,
+  className = '',
+  ...props
+}: SelectProps) {
   const generatedId = useId()
   const selectId = id ?? generatedId
   const describedBy = error ? `${selectId}-error` : hint ? `${selectId}-hint` : undefined
   return (
-    <FieldShell id={selectId} label={label} labelVariant={labelVariant} hint={hint} error={error}>
+    <FieldShell id={selectId} label={label} labelVariant={labelVariant} hideLabel={hideLabel} hint={hint} error={error}>
       <select
         id={selectId}
         aria-invalid={error ? true : undefined}

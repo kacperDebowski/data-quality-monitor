@@ -13,9 +13,9 @@ import { ExecutionsPage } from './pages/ExecutionsPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { NotificationsPage } from './pages/NotificationsPage'
-import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilingPage } from './pages/ProfilingPage'
 import { RulesPage } from './pages/RulesPage'
+import { UsersPage } from './pages/UsersPage'
 
 // import.meta.env.DEV is a build-time constant, so production builds drop the gallery chunk entirely.
 const UiGalleryPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/UiGalleryPage')) : null
@@ -55,7 +55,7 @@ function App() {
               <Route path="profiling" element={<ProfilingPage />} />
             </Route>
             <Route element={<RequireRole roles={ADMINS} />}>
-              <Route path="users" element={<PlaceholderPage title="Użytkownicy" />} />
+              <Route path="users" element={<UsersPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
