@@ -1,6 +1,14 @@
 ﻿# Stops what start.ps1 started: the four windows (with their child processes) and the containers.
 
-$ErrorActionPreference = 'Stop'
+# Not 'Stop': in Windows PowerShell 5.1 any stderr output of a native command (docker, alembic) would then
+# abort the script; failures are detected through $LASTEXITCODE instead.
+$ErrorActionPreference = 'Continue'
+
+trap {
+    Write-Host "Nieoczekiwany błąd: $_" -ForegroundColor Red
+    Read-Host 'Naciśnij Enter, aby zamknąć'
+    exit 1
+}
 
 $root = $PSScriptRoot
 $pidFile = Join-Path $root '.dev-processes'

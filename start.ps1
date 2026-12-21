@@ -1,7 +1,15 @@
 ﻿# Starts the whole application for local testing: containers, migrations, API, Celery worker and Beat,
 # and the frontend dev server, each in its own window. stop.ps1 closes what this script started.
 
-$ErrorActionPreference = 'Stop'
+# Not 'Stop': in Windows PowerShell 5.1 any stderr output of a native command (docker, alembic) would then
+# abort the script; failures are detected through $LASTEXITCODE instead.
+$ErrorActionPreference = 'Continue'
+
+trap {
+    Write-Host "Nieoczekiwany błąd: $_" -ForegroundColor Red
+    Read-Host 'Naciśnij Enter, aby zamknąć'
+    exit 1
+}
 
 $root = $PSScriptRoot
 $backend = Join-Path $root 'backend'
