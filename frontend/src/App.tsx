@@ -7,6 +7,7 @@ import { RequireRole } from './auth/RequireRole'
 import { AppShell } from './components/layout/AppShell'
 import { ConnectionProvider } from './context/ConnectionContext'
 import { ConnectionsPage } from './pages/ConnectionsPage'
+import { ExecutionsPage } from './pages/ExecutionsPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
@@ -42,7 +43,7 @@ function App() {
             <Route path="dashboard" element={<PlaceholderPage title="Dashboard jakości danych" />} />
             <Route path="connections" element={<ConnectionsPage />} />
             <Route path="rules" element={<RulesPage />} />
-            <Route path="executions" element={<PlaceholderPage title="Historia wykonań" />} />
+            <Route path="executions" element={<ExecutionsPage />} />
             <Route path="notifications" element={<PlaceholderPage title="Powiadomienia" />} />
             <Route element={<RequireRole roles={RULE_EDITORS} />}>
               <Route path="profiling" element={<PlaceholderPage title="Profilowanie danych" />} />
