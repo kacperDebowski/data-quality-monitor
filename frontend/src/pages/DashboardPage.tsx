@@ -144,7 +144,7 @@ function SourceDashboard({ connection }: { connection: Connection }) {
       {header}
       <SummaryCards summary={summary} threshold={threshold} />
       <DimensionCards summary={summary} rules={rules.data} threshold={threshold} />
-      <div className="grid items-stretch gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-4 lg:grid-cols-3">
         <TrendCard
           trend={trend}
           range={range}
@@ -153,7 +153,7 @@ function SourceDashboard({ connection }: { connection: Connection }) {
         />
         <CategoriesCard summary={summary} />
       </div>
-      <div className="grid items-stretch gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-4 xl:grid-cols-3">
         <QualityCard
           quality={quality}
           level={level}

@@ -7,6 +7,19 @@ export interface DataTableColumn<T> {
   align?: 'left' | 'right'
   /** Classes of the body cells, e.g. "font-mono" or a width. */
   className?: string
+  /** Hides the column below the given breakpoint, to narrow wide tables on small screens. */
+  hideBelow?: HideBelow
+}
+
+type HideBelow = 'xl'
+
+// Literal class names, so that Tailwind generates them.
+const HIDE_BELOW_CLASSES: Record<HideBelow, string> = {
+  xl: 'hidden xl:table-cell',
+}
+
+function visibilityClass(hideBelow: HideBelow | undefined): string {
+  return hideBelow ? HIDE_BELOW_CLASSES[hideBelow] : ''
 }
 
 type RowKey = string | number
@@ -61,7 +74,7 @@ export function DataTable<T>({
                 scope="col"
                 className={`border-b border-zinc-800 ${paddingX} py-2.5 text-xs font-medium ${compact ? '' : 'whitespace-nowrap'} text-zinc-400 ${
                   column.align === 'right' ? 'text-right' : 'text-left'
-                }`}
+                } ${visibilityClass(column.hideBelow)}`}
               >
                 {column.header}
               </th>
@@ -97,7 +110,7 @@ export function DataTable<T>({
                     key={column.key}
                     className={`border-b border-zinc-800 ${paddingX} py-[11px] align-middle group-last:border-b-0 ${
                       column.align === 'right' ? 'text-right' : 'text-left'
-                    } ${column.className ?? ''}`}
+                    } ${visibilityClass(column.hideBelow)} ${column.className ?? ''}`}
                   >
                     {column.render(row)}
                   </td>

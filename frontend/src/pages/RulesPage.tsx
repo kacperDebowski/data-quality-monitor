@@ -259,7 +259,7 @@ function RulesCatalog({ connection }: { connection: Connection }) {
           ) : (
             <span className="text-zinc-50">{rule.name}</span>
           )}
-          {!rule.is_active && <span className="text-xs text-zinc-500">nieaktywna</span>}
+          {!rule.is_active && <span className="text-xs text-zinc-400">nieaktywna</span>}
         </div>
       ),
     },
@@ -286,6 +286,7 @@ function RulesCatalog({ connection }: { connection: Connection }) {
       key: 'dimension',
       header: 'Wymiar',
       className: 'whitespace-nowrap',
+      hideBelow: 'xl',
       render: (rule) => DIMENSION_LABELS[rule.dimension],
     },
     {
@@ -347,7 +348,9 @@ function RulesCatalog({ connection }: { connection: Connection }) {
   }
 
   return (
-    <div className={`grid items-start gap-4 ${canEdit ? 'xl:grid-cols-[minmax(0,1fr)_320px]' : ''}`}>
+    <div
+      className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${canEdit ? 'min-[1440px]:grid-cols-[minmax(0,1fr)_320px]' : ''}`}
+    >
       <Card className="min-w-0">
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-full sm:w-52">

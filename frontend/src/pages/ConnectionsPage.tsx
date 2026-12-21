@@ -68,7 +68,7 @@ export function ConnectionsPage() {
         title="Bazy danych"
         actions={!isAdmin && <span className="text-xs text-zinc-400">Dodawanie i usuwanie połączeń: rola ADMIN</span>}
       />
-      <div className={`grid items-start gap-4 ${isAdmin ? 'lg:grid-cols-3' : ''}`}>
+      <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${isAdmin ? 'lg:grid-cols-3' : ''}`}>
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">{content}</div>
         {isAdmin && <NewConnectionForm />}
       </div>

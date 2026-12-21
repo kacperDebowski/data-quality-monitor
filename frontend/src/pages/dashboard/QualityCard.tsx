@@ -76,7 +76,7 @@ export function QualityCard({ quality, level, onLevelChange, threshold }: Qualit
 
   return (
     <Card
-      className="lg:col-span-2"
+      className="xl:col-span-2"
       title="Wyniki per tabela"
       actions={
         <SegmentedControl

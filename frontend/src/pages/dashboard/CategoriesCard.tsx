@@ -27,7 +27,7 @@ export function CategoriesCard({ summary }: { summary: Resource<Dashboard> }) {
                 <li key={row.key} className="flex flex-col gap-1.5">
                   <div className="flex items-baseline justify-between gap-3 text-[13px]">
                     <span className="text-zinc-200">
-                      {row.label} <span className="font-mono text-xs text-zinc-500">{row.code}</span>
+                      {row.label} <span className="font-mono text-xs text-zinc-400">{row.code}</span>
                     </span>
                     <span className="font-semibold text-zinc-50 tabular-nums">{formatInt(row.count)}</span>
                   </div>

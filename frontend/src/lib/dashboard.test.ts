@@ -5,6 +5,7 @@ import {
   attentionCaption,
   categoryRows,
   isBelowThreshold,
+  labeledAlertTimes,
   parseTrendRange,
   rulesNeedingAttention,
   scoredRulesCaption,
@@ -109,6 +110,15 @@ describe('trend points', () => {
     expect(trendDomainMin([snapshot(1, 0.29)], null)).toBe(0.25)
     expect(trendDomainMin([snapshot(1, 0.03)], null)).toBe(0)
     expect(trendDomainMin([], null)).toBe(0)
+  })
+
+  it('labels only the newest alert points', () => {
+    const point = (time: number, alert: number | null) => ({ time, dqs: 0.9, alert })
+    const points = [point(1, 0.8), point(2, null), point(3, 0.7), point(4, null), point(5, 0.6)]
+    expect(labeledAlertTimes([point(1, null), point(2, null)])).toEqual(new Set())
+    expect(labeledAlertTimes([point(1, null), point(2, 0.8)])).toEqual(new Set([2]))
+    expect(labeledAlertTimes(points)).toEqual(new Set([3, 5]))
+    expect(labeledAlertTimes(points, 1)).toEqual(new Set([5]))
   })
 
   it('marks values below the threshold only when both exist', () => {

@@ -141,7 +141,7 @@ export function ConnectionCard({ connection, canTest, canManage }: ConnectionCar
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 className="text-[17px] font-semibold text-zinc-50">{connection.name}</h2>
+          <h2 className="text-[17px] font-semibold [overflow-wrap:anywhere] text-zinc-50">{connection.name}</h2>
           <span className="font-mono text-xs break-all text-zinc-400">{connection.connection_uri}</span>
         </div>
         <div className="flex flex-col items-end gap-0.5">

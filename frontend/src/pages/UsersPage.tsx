@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { listUsers, updateUser } from '../api/users'
 import type { Role, User, UserUpdate } from '../api/types'
 import { useAuth } from '../auth/useAuth'
@@ -32,7 +32,17 @@ interface Notice {
 export function UsersPage() {
   const { user: currentUser } = useAuth()
   const users = useResource((signal) => listUsers(signal), [])
-  const [pending, setPending] = useState<number[]>([])
+  // Changes being saved, shown in the controls until the reloaded list arrives. The controls are not
+  // disabled meanwhile, because disabling them would drop keyboard focus; further changes are ignored.
+  const [overrides, setOverrides] = useState<Record<number, UserUpdate>>({})
+  const savingIds = useRef(new Set<number>())
+  const [seenUsers, setSeenUsers] = useState(users.data)
+  if (users.data !== seenUsers) {
+    setSeenUsers(users.data)
+    setOverrides((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => savingIds.current.has(Number(id)))),
+    )
+  }
   const [notices, setNotices] = useState<Notice[]>([])
   const [passwordUserId, setPasswordUserId] = useState<number | null>(null)
   const passwordUser = users.data?.find((user) => user.id === passwordUserId) ?? null
@@ -46,16 +56,25 @@ export function UsersPage() {
   }
 
   async function handleUpdate(user: User, changes: UserUpdate) {
+    if (savingIds.current.has(user.id)) {
+      return
+    }
     const key = `user-${user.id}`
-    setPending((current) => [...current, user.id])
+    savingIds.current.add(user.id)
+    setOverrides((current) => ({ ...current, [user.id]: changes }))
     try {
       await updateUser(user.id, changes)
       dismissNotice(key)
     } catch (error) {
       // 409 messages (last active admin) are shown as the API wrote them.
       showNotice({ key, tone: 'error', message: `${user.email}: ${normalizeError(error).message}` })
+      setOverrides((current) => {
+        const next = { ...current }
+        delete next[user.id]
+        return next
+      })
     } finally {
-      setPending((current) => current.filter((id) => id !== user.id))
+      savingIds.current.delete(user.id)
       // Also after an error, so the controls return to the server state.
       users.reload()
     }
@@ -78,7 +97,7 @@ export function UsersPage() {
       render: (user) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className={`break-all ${user.is_active ? 'text-zinc-50' : 'text-zinc-400'}`}>{user.email}</span>
-          {user.id === currentUser?.id && <span className="text-xs text-zinc-500">to Ty</span>}
+          {user.id === currentUser?.id && <span className="text-xs text-zinc-400">to Ty</span>}
         </div>
       ),
     },
@@ -93,8 +112,9 @@ export function UsersPage() {
               label={`Rola użytkownika ${user.email}`}
               hideLabel
               options={ROLE_CODE_OPTIONS}
-              value={user.role}
-              disabled={self || pending.includes(user.id)}
+              value={overrides[user.id]?.role ?? user.role}
+              disabled={self}
+              aria-busy={user.id in overrides ? true : undefined}
               onChange={(event) => handleUpdate(user, { role: event.target.value as Role })}
             />
           </div>
@@ -110,8 +130,9 @@ export function UsersPage() {
           <div title={self ? SELF_HINT : undefined}>
             <Checkbox
               label="Aktywne konto"
-              checked={user.is_active}
-              disabled={self || pending.includes(user.id)}
+              checked={overrides[user.id]?.is_active ?? user.is_active}
+              disabled={self}
+              aria-busy={user.id in overrides ? true : undefined}
               onChange={(event) => handleUpdate(user, { is_active: event.target.checked })}
             />
           </div>
@@ -169,7 +190,7 @@ export function UsersPage() {
   return (
     <>
       <PageHeader context="Konta i role (ADMIN)" title="Użytkownicy" />
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1440px]:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="min-w-0">
           {notices.map((notice) => (
             <InlineAlert key={notice.key} tone={notice.tone} onDismiss={() => dismissNotice(notice.key)}>

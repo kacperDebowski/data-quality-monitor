@@ -94,7 +94,7 @@ export function NewConnectionForm() {
             <circle cx="8" cy="8" r="6.5" fill="none" className="stroke-sky-400" strokeWidth="1.5" />
             <path d="M8 7v4M8 5v.01" className="stroke-sky-400" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
-          <span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
             Użyj konta z uprawnieniem tylko <span className="font-mono">SELECT</span>. Skrypt:{' '}
             <span className="font-mono">docs/source_readonly_role.sql</span>.
           </span>

@@ -109,7 +109,7 @@ export function ExecutionDetails({ entry, rule, onClose }: ExecutionDetailsProps
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-xs text-zinc-400">Szczegóły wykonania · {formatTime(entry.execution_time)}</span>
           <h2 className="text-[15px] font-semibold text-zinc-50">{entry.rule_name}</h2>
-          <span className="font-mono text-xs break-all text-zinc-400">{executionHeadline(entry)}</span>
+          <span className="font-mono text-xs [overflow-wrap:anywhere] text-zinc-400">{executionHeadline(entry)}</span>
         </div>
         <Button size="sm" onClick={onClose} aria-label="Zamknij szczegóły wykonania">
           Zamknij

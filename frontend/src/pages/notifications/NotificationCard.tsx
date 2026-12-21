@@ -42,7 +42,7 @@ export function NotificationCard({ notification, canAcknowledge, onAcknowledged 
   }
 
   return (
-    <Card highlighted={unread} muted={!unread} aria-label={NOTIFICATION_KIND_LABELS[notification.kind]}>
+    <Card highlighted={unread} muted={!unread}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">

@@ -153,7 +153,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
       render: (entry) => (
         <div className="flex flex-col">
           <span className="font-mono text-xs text-zinc-200">{formatTime(entry.execution_time)}</span>
-          <span className="text-xs text-zinc-500">{formatDate(entry.execution_time)}</span>
+          <span className="text-xs text-zinc-400">{formatDate(entry.execution_time)}</span>
         </div>
       ),
     },
@@ -163,7 +163,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
       render: (entry) => (
         <div className="flex min-w-[150px] flex-col gap-0.5">
           <span className="text-zinc-50">{entry.rule_name}</span>
-          <span className="font-mono text-xs break-all text-zinc-400">
+          <span className="font-mono text-xs [overflow-wrap:anywhere] text-zinc-400">
             {executionTarget(entry, rulesById.get(entry.rule_id))}
           </span>
           {entry.status === 'error' && entry.error_message && (
@@ -200,7 +200,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
     },
     {
       key: 'zscore',
-      header: 'z-score',
+      header: <span className="whitespace-nowrap">z-score</span>,
       render: (entry) => (
         <div className="flex flex-col items-start gap-1">
           <span>{formatZ(entry.zscore)}</span>
@@ -241,7 +241,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
   const hasNext = filters.page * EXECUTIONS_PAGE_SIZE < total
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1366px]:grid-cols-[minmax(0,1fr)_320px]">
       <Card className="min-w-0">
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-full sm:w-40">
@@ -303,7 +303,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
           </Button>
         </div>
       </Card>
-      <div className="xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
+      <div className="min-[1366px]:sticky min-[1366px]:top-6 min-[1366px]:max-h-[calc(100vh-3rem)] min-[1366px]:overflow-y-auto">
         {selectedEntry ? (
           <ExecutionDetails
             key={selectedEntry.id}

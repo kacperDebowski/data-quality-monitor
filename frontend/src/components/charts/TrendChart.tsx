@@ -1,5 +1,5 @@
-import { Area, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import type { TrendPoint } from '../../lib/dashboard'
+import { Area, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, usePlotArea } from 'recharts'
+import { labeledAlertTimes, type TrendPoint } from '../../lib/dashboard'
 import { formatDayMonth } from '../../lib/dates'
 import { formatPercent } from '../../lib/format'
 
@@ -30,6 +30,41 @@ interface AlertDotProps {
   payload?: TrendPoint
 }
 
+const LABEL_HEIGHT = 22
+const LABEL_GAP = 10
+// Upper estimate of the 11 px label text width per character, so the box is never too narrow.
+const LABEL_CHAR_WIDTH = 6
+
+interface AlertLabelProps {
+  cx: number
+  cy: number
+  text: string
+}
+
+/**
+ * Label box of an alert point, above the point when there is room and below it otherwise, always
+ * clamped to the plot area, so it neither leaves the chart nor covers the X axis.
+ */
+function AlertLabel({ cx, cy, text }: AlertLabelProps) {
+  const plot = usePlotArea()
+  if (!plot) {
+    return null
+  }
+  const width = Math.min(text.length * LABEL_CHAR_WIDTH + 16, plot.width)
+  const above = cy - LABEL_GAP - LABEL_HEIGHT
+  const preferred = above >= plot.y ? above : cy + LABEL_GAP
+  const y = Math.max(plot.y, Math.min(preferred, plot.y + plot.height - LABEL_HEIGHT))
+  const x = Math.max(plot.x, Math.min(cx - width / 2, plot.x + plot.width - width))
+  return (
+    <g>
+      <rect x={x} y={y} width={width} height={LABEL_HEIGHT} rx={6} fill={SURFACE_COLOR} stroke="#3f3f46" />
+      <text x={x + 8} y={y + 15} fontSize={11} fill="#e4e4e7">
+        {text}
+      </text>
+    </g>
+  )
+}
+
 function axisTicks(min: number): number[] {
   const span = 1 - min
   const step = span <= 0.25 ? 0.05 : span <= 0.5 ? 0.1 : 0.2
@@ -41,12 +76,14 @@ function axisTicks(min: number): number[] {
 }
 
 /**
- * DQS over time as an area with the alert threshold; orange points mark falls below the threshold with
- * a permanent label, as a DQS_BELOW_THRESHOLD notification was raised there (ADR-039).
+ * DQS over time as an area with the alert threshold; orange points mark falls below the threshold, as a
+ * DQS_BELOW_THRESHOLD notification was raised there (ADR-039). Only the newest ones get a permanent
+ * label; all of them are in the tooltip and the accessible description (ADR-042).
  */
 export function TrendChart({ points, threshold, domainMin, hourly }: TrendChartProps) {
   const pointLabel = (time: number) => (hourly ? `${formatDayMonth(new Date(time))} ${timeFormat.format(time)}` : formatDayMonth(new Date(time)))
   const alerts = points.filter((point) => point.alert !== null)
+  const labeled = labeledAlertTimes(points)
   const description =
     `Trend DQS: ${points.length} punktów, od ${formatPercent(points[0]?.dqs)} do ${formatPercent(points.at(-1)?.dqs)}` +
     (threshold !== null ? `, próg alertu ${formatPercent(threshold)}` : '') +
@@ -58,17 +95,16 @@ export function TrendChart({ points, threshold, domainMin, hourly }: TrendChartP
     if (cx === undefined || cy === undefined || !payload || payload.alert === null) {
       return <g key={`alert-${index}`} />
     }
-    const text = `${pointLabel(payload.time)} · ${formatPercent(payload.alert)} · alert DQS_BELOW_THRESHOLD`
-    const width = text.length * 5.6 + 16
-    // Labels in the right half open to the left, so they stay inside the plot.
-    const x = (index ?? 0) > points.length / 2 ? cx - width + 8 : cx - 8
     return (
       <g key={`alert-${index}`}>
         <circle cx={cx} cy={cy} r={5} fill={ALERT_COLOR} stroke={SURFACE_COLOR} strokeWidth={2} />
-        <rect x={x} y={cy + 12} width={width} height={22} rx={6} fill={SURFACE_COLOR} stroke="#3f3f46" />
-        <text x={x + 8} y={cy + 27} fontSize={11} fill="#e4e4e7">
-          {text}
-        </text>
+        {labeled.has(payload.time) && (
+          <AlertLabel
+            cx={cx}
+            cy={cy}
+            text={`${pointLabel(payload.time)} · ${formatPercent(payload.alert)} · alert DQS_BELOW_THRESHOLD`}
+          />
+        )}
       </g>
     )
   }
