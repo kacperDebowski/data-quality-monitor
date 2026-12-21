@@ -14,6 +14,7 @@ import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { ProfilingPage } from './pages/ProfilingPage'
 import { RulesPage } from './pages/RulesPage'
 
 // import.meta.env.DEV is a build-time constant, so production builds drop the gallery chunk entirely.
@@ -51,7 +52,7 @@ function App() {
             <Route path="executions" element={<ExecutionsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route element={<RequireRole roles={RULE_EDITORS} />}>
-              <Route path="profiling" element={<PlaceholderPage title="Profilowanie danych" />} />
+              <Route path="profiling" element={<ProfilingPage />} />
             </Route>
             <Route element={<RequireRole roles={ADMINS} />}>
               <Route path="users" element={<PlaceholderPage title="Użytkownicy" />} />
