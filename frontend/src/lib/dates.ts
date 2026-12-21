@@ -47,3 +47,11 @@ export function formatDate(value: DateInput): string {
   const date = toDate(value)
   return date ? dateFormat.format(date) : EMPTY_VALUE
 }
+
+const dayMonthFormat = new Intl.DateTimeFormat('pl-PL', { day: '2-digit', month: '2-digit' })
+
+/** "27.11" in the browser time zone, for chart axes. */
+export function formatDayMonth(value: DateInput): string {
+  const date = toDate(value)
+  return date ? dayMonthFormat.format(date) : EMPTY_VALUE
+}

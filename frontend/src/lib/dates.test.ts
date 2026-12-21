@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDate, formatDateTime, formatTime, parseApiDate } from './dates'
+import { formatDate, formatDateTime, formatDayMonth, formatTime, parseApiDate } from './dates'
 
 describe('parseApiDate', () => {
   it('reads a timestamp without a zone as UTC', () => {
@@ -30,6 +30,11 @@ describe('date formats', () => {
 
   it('formats the date only', () => {
     expect(formatDate(local)).toBe('14.12.2026')
+  })
+
+  it('formats day and month for chart axes', () => {
+    expect(formatDayMonth(local)).toBe('14.12')
+    expect(formatDayMonth(null)).toBe('—')
   })
 
   it('parses API strings before formatting', () => {

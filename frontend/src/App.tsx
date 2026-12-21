@@ -7,6 +7,7 @@ import { RequireRole } from './auth/RequireRole'
 import { AppShell } from './components/layout/AppShell'
 import { ConnectionProvider } from './context/ConnectionContext'
 import { ConnectionsPage } from './pages/ConnectionsPage'
+import { DashboardPage } from './pages/DashboardPage'
 import { ExecutionsPage } from './pages/ExecutionsPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -40,7 +41,7 @@ function App() {
             }
           >
             <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="dashboard" element={<PlaceholderPage title="Dashboard jakości danych" />} />
+            <Route path="dashboard" element={<DashboardPage />} />
             <Route path="connections" element={<ConnectionsPage />} />
             <Route path="rules" element={<RulesPage />} />
             <Route path="executions" element={<ExecutionsPage />} />

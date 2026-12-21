@@ -242,7 +242,12 @@ export interface DqsSnapshot {
   computed_at: ApiDateTime
   dqs: number
   dimension_scores: Partial<Record<Dimension, number>>
+  /** Lowest DQS in the bucket; null without the bucket parameter. */
+  dqs_min: number | null
 }
+
+export type TrendBucket = 'hour' | 'day'
+export type QualityLevel = 'table' | 'column'
 
 export interface QualityGroup {
   target_table: string

@@ -1,5 +1,13 @@
 import { apiClient } from './client'
-import type { Dashboard, ExecutionLogResponse, ExecutionStatus } from './types'
+import type {
+  Dashboard,
+  DqsSnapshot,
+  ExecutionLogResponse,
+  ExecutionStatus,
+  QualityGroup,
+  QualityLevel,
+  TrendBucket,
+} from './types'
 
 export async function getDashboard(connectionId: number, signal?: AbortSignal): Promise<Dashboard> {
   const response = await apiClient.get<Dashboard>(`/connections/${connectionId}/dashboard`, { signal })
@@ -23,6 +31,26 @@ export async function listExecutions(
 ): Promise<ExecutionLogResponse> {
   const response = await apiClient.get<ExecutionLogResponse>(`/connections/${connectionId}/executions`, {
     params,
+    signal,
+  })
+  return response.data
+}
+
+export interface TrendParams {
+  /** ISO timestamps (toISOString()). */
+  from: string
+  to?: string
+  bucket?: TrendBucket
+}
+
+export async function getDqsTrend(connectionId: number, params: TrendParams, signal?: AbortSignal): Promise<DqsSnapshot[]> {
+  const response = await apiClient.get<DqsSnapshot[]>(`/connections/${connectionId}/dqs/trend`, { params, signal })
+  return response.data
+}
+
+export async function getQuality(connectionId: number, level: QualityLevel, signal?: AbortSignal): Promise<QualityGroup[]> {
+  const response = await apiClient.get<QualityGroup[]>(`/connections/${connectionId}/quality`, {
+    params: { level },
     signal,
   })
   return response.data
