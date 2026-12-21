@@ -10,6 +10,7 @@ import { ConnectionsPage } from './pages/ConnectionsPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { RulesPage } from './pages/RulesPage'
 
 // import.meta.env.DEV is a build-time constant, so production builds drop the gallery chunk entirely.
 const UiGalleryPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/UiGalleryPage')) : null
@@ -40,7 +41,7 @@ function App() {
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<PlaceholderPage title="Dashboard jakości danych" />} />
             <Route path="connections" element={<ConnectionsPage />} />
-            <Route path="rules" element={<PlaceholderPage title="Katalog reguł" />} />
+            <Route path="rules" element={<RulesPage />} />
             <Route path="executions" element={<PlaceholderPage title="Historia wykonań" />} />
             <Route path="notifications" element={<PlaceholderPage title="Powiadomienia" />} />
             <Route element={<RequireRole roles={RULE_EDITORS} />}>

@@ -198,6 +198,11 @@ export interface Execution {
   error_message: string | null
 }
 
+/** Rule on GET /rules/ with its last execution of any status; null when never run (ADR-041). */
+export interface RuleListItem extends Rule {
+  last_execution: Execution | null
+}
+
 export interface ExecutionLogEntry extends Execution {
   rule_name: string
   rule_type: RuleType

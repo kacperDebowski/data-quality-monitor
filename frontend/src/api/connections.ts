@@ -4,6 +4,7 @@ import type {
   ConnectionCreate,
   ConnectionTestResult,
   ConnectionUpdate,
+  SourceSchema,
   StatusMessageResponse,
 } from './types'
 
@@ -29,5 +30,11 @@ export async function deleteConnection(id: number): Promise<StatusMessageRespons
 
 export async function testConnection(id: number): Promise<ConnectionTestResult> {
   const response = await apiClient.post<ConnectionTestResult>(`/connections/${id}/test`)
+  return response.data
+}
+
+/** Tables and columns of the source (rule editors only); 502 when the source does not respond. */
+export async function getSourceSchema(id: number, signal?: AbortSignal): Promise<SourceSchema> {
+  const response = await apiClient.get<SourceSchema>(`/connections/${id}/schema`, { signal })
   return response.data
 }

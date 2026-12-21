@@ -15,6 +15,8 @@ interface DataTableProps<T> {
   columns: DataTableColumn<T>[]
   rows: T[]
   rowKey: (row: T) => RowKey
+  /** DOM id of the row, e.g. to scroll a linked row into view. */
+  rowId?: (row: T) => string
   /** Accessible table name, visually hidden. */
   caption: string
   onRowClick?: (row: T) => void
@@ -28,6 +30,7 @@ export function DataTable<T>({
   columns,
   rows,
   rowKey,
+  rowId,
   caption,
   onRowClick,
   selectedKey,
@@ -75,6 +78,7 @@ export function DataTable<T>({
             return (
               <tr
                 key={key}
+                id={rowId?.(row)}
                 tabIndex={interactive ? 0 : undefined}
                 aria-current={selected ? 'true' : undefined}
                 onClick={interactive ? () => onRowClick?.(row) : undefined}
