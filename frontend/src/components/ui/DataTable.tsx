@@ -24,6 +24,8 @@ interface DataTableProps<T> {
   rowClassName?: (row: T) => string
   /** Content of a single row shown when there are no rows. */
   empty?: ReactNode
+  /** Narrower cell padding and wrapping headers, for wide tables beside a side panel. */
+  compact?: boolean
 }
 
 export function DataTable<T>({
@@ -36,7 +38,10 @@ export function DataTable<T>({
   selectedKey,
   rowClassName,
   empty,
+  compact = false,
 }: DataTableProps<T>) {
+  const paddingX = compact ? 'px-2' : 'px-3'
+
   function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, row: T) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
@@ -54,7 +59,7 @@ export function DataTable<T>({
               <th
                 key={column.key}
                 scope="col"
-                className={`border-b border-zinc-800 px-3 py-2.5 text-xs font-medium whitespace-nowrap text-zinc-400 ${
+                className={`border-b border-zinc-800 ${paddingX} py-2.5 text-xs font-medium ${compact ? '' : 'whitespace-nowrap'} text-zinc-400 ${
                   column.align === 'right' ? 'text-right' : 'text-left'
                 }`}
               >
@@ -90,7 +95,7 @@ export function DataTable<T>({
                 {columns.map((column) => (
                   <td
                     key={column.key}
-                    className={`border-b border-zinc-800 px-3 py-[11px] align-middle group-last:border-b-0 ${
+                    className={`border-b border-zinc-800 ${paddingX} py-[11px] align-middle group-last:border-b-0 ${
                       column.align === 'right' ? 'text-right' : 'text-left'
                     } ${column.className ?? ''}`}
                   >

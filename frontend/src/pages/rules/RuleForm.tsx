@@ -66,8 +66,8 @@ interface RulePanelProps {
   onCreated: (rule: Rule) => void
   onSaved: (rule: Rule) => void
   onDeleted: (rule: Rule) => void
-  /** Reloads the list, e.g. after a failed delete of a rule removed elsewhere. */
-  onStale: () => void
+  /** The rule was removed elsewhere (404 on delete). */
+  onMissing: (rule: Rule) => void
   onCloseEdit: () => void
 }
 
@@ -82,13 +82,13 @@ export function RulePanel({
   onCreated,
   onSaved,
   onDeleted,
-  onStale,
+  onMissing,
   onCloseEdit,
 }: RulePanelProps) {
   const schema = useResource((signal) => getSourceSchema(connectionId, signal), [connectionId])
 
   return (
-    <div className="flex flex-col gap-4 lg:sticky lg:top-6">
+    <div className="flex flex-col gap-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
       <div hidden={editingRule !== null}>
         <Card title="Nowa reguła">
           <RuleCreateForm
@@ -109,7 +109,7 @@ export function RulePanel({
             rule={editingRule}
             onSaved={onSaved}
             onDeleted={onDeleted}
-            onStale={onStale}
+            onMissing={onMissing}
             onClose={onCloseEdit}
           />
         </Card>
@@ -393,7 +393,7 @@ interface RuleEditFormProps {
   rule: Rule
   onSaved: (rule: Rule) => void
   onDeleted: (rule: Rule) => void
-  onStale: () => void
+  onMissing: (rule: Rule) => void
   onClose: () => void
 }
 
@@ -465,7 +465,7 @@ function RuleDefinition({ rule }: { rule: Rule }) {
   )
 }
 
-function RuleEditForm({ rule, onSaved, onDeleted, onStale, onClose }: RuleEditFormProps) {
+function RuleEditForm({ rule, onSaved, onDeleted, onMissing, onClose }: RuleEditFormProps) {
   const [values, setValues] = useState<RuleEditValues>(() => ruleToEditValues(rule))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -504,9 +504,14 @@ function RuleEditForm({ rule, onSaved, onDeleted, onStale, onClose }: RuleEditFo
       setDeleteOpen(false)
       onDeleted(rule)
     } catch (removeError) {
-      setDeleteError(normalizeError(removeError).message)
-      // The rule may already be gone (404 after deletion elsewhere); a fresh list drops it.
-      onStale()
+      const apiError = normalizeError(removeError)
+      if (apiError.status === 404) {
+        // Deleted elsewhere: the page explains it, since the panel closes with the reloaded list.
+        setDeleteOpen(false)
+        onMissing(rule)
+        return
+      }
+      setDeleteError(apiError.message)
     }
   }
 

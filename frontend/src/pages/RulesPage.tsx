@@ -53,6 +53,12 @@ function rowElementId(ruleId: number): string {
   return `rule-${ruleId}`
 }
 
+/** Message above the table; one per rule and kind, so parallel runs do not hide each other. */
+interface Notice {
+  key: string
+  message: string
+}
+
 export function RulesPage() {
   const { selected, loading, error, connections, reload } = useConnections()
 
@@ -121,7 +127,7 @@ function RulesCatalog({ connection }: { connection: Connection }) {
 
   const rules = useResource((signal) => listRules(connection.id, signal), [connection.id])
   const [editingId, setEditingId] = useState<number | null>(null)
-  const [runAlert, setRunAlert] = useState<string | null>(null)
+  const [notices, setNotices] = useState<Notice[]>([])
   const [announcement, setAnnouncement] = useState('')
 
   const allRules = rules.data ?? []
@@ -133,12 +139,25 @@ function RulesCatalog({ connection }: { connection: Connection }) {
     if (highlightId === null || !rules.data || scrolledToRef.current === highlightId) {
       return
     }
+    const target = rules.data.find((rule) => rule.id === highlightId)
+    if (target && !target.is_active && filters.activity === 'active') {
+      // A linked inactive rule would stay hidden by the default filter; show all rules instead.
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          next.set('active', 'all')
+          return next
+        },
+        { replace: true },
+      )
+      return
+    }
     const row = document.getElementById(rowElementId(highlightId))
     if (row) {
       scrolledToRef.current = highlightId
       row.scrollIntoView({ block: 'center' })
     }
-  }, [highlightId, rules.data])
+  }, [highlightId, rules.data, filters.activity, setSearchParams])
 
   function setFilter(name: 'table' | 'dimension' | 'active', value: string, defaultValue = ALL) {
     setSearchParams(
@@ -155,7 +174,16 @@ function RulesCatalog({ connection }: { connection: Connection }) {
     )
   }
 
+  function showNotice(key: string, message: string) {
+    setNotices((current) => [...current.filter((notice) => notice.key !== key), { key, message }])
+  }
+
+  function dismissNotice(key: string) {
+    setNotices((current) => current.filter((notice) => notice.key !== key))
+  }
+
   function handleRunOutcome(outcome: RunOutcome) {
+    const noticeKey = `run-${outcome.rule.id}`
     const name = `„${outcome.rule.name}”`
     if (outcome.kind === 'done') {
       const { execution } = outcome
@@ -164,12 +192,12 @@ function RulesCatalog({ connection }: { connection: Connection }) {
           ? execution.error_message
           : `odsetek anomalii ${formatPercent(execution.anomaly_ratio, 2)}`
       setAnnouncement(`Reguła ${name}: wynik ${codeLabel(execution.status)}${detail ? `, ${detail}` : ''}.`)
-      setRunAlert(null)
+      dismissNotice(noticeKey)
       rules.reload()
     } else if (outcome.kind === 'timeout') {
-      setRunAlert(`Reguła ${name}: ${RUN_TIMEOUT_MESSAGE}`)
+      showNotice(noticeKey, `Reguła ${name}: ${RUN_TIMEOUT_MESSAGE}`)
     } else {
-      setRunAlert(`Reguła ${name}: ${outcome.message}`)
+      showNotice(noticeKey, `Reguła ${name}: ${outcome.message}`)
     }
   }
 
@@ -193,6 +221,12 @@ function RulesCatalog({ connection }: { connection: Connection }) {
   function handleSaved(rule: Rule) {
     setEditingId(null)
     setAnnouncement(`Zapisano zmiany reguły „${rule.name}”.`)
+    rules.reload()
+  }
+
+  function handleMissing(rule: Rule) {
+    setEditingId(null)
+    showNotice(`missing-${rule.id}`, `Reguła „${rule.name}” już nie istnieje.`)
     rules.reload()
   }
 
@@ -257,7 +291,6 @@ function RulesCatalog({ connection }: { connection: Connection }) {
     {
       key: 'threshold',
       header: 'Próg · waga',
-      className: 'whitespace-nowrap',
       render: (rule) => formatThresholdWeight(rule.max_anomaly_ratio, rule.weight),
     },
     {
@@ -308,12 +341,13 @@ function RulesCatalog({ connection }: { connection: Connection }) {
           `${rule.id === highlightId ? 'bg-sky-400/10' : ''} ${rule.is_active ? '' : 'text-zinc-400'}`
         }
         empty="Brak reguł spełniających filtry."
+        compact
       />
     )
   }
 
   return (
-    <div className={`grid items-start gap-4 ${canEdit ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
+    <div className={`grid items-start gap-4 ${canEdit ? 'lg:grid-cols-[minmax(0,1fr)_320px]' : ''}`}>
       <Card className="min-w-0">
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-full sm:w-52">
@@ -348,7 +382,11 @@ function RulesCatalog({ connection }: { connection: Connection }) {
             </span>
           )}
         </div>
-        {runAlert && <InlineAlert tone="error">{runAlert}</InlineAlert>}
+        {notices.map((notice) => (
+          <InlineAlert key={notice.key} tone="error" onDismiss={() => dismissNotice(notice.key)}>
+            {notice.message}
+          </InlineAlert>
+        ))}
         {rules.error && rules.data && <InlineAlert tone="error">{rules.error.message}</InlineAlert>}
         {tableContent}
         <p className="text-xs text-zinc-400">
@@ -367,7 +405,7 @@ function RulesCatalog({ connection }: { connection: Connection }) {
           onCreated={handleCreated}
           onSaved={handleSaved}
           onDeleted={handleDeleted}
-          onStale={rules.reload}
+          onMissing={handleMissing}
           onCloseEdit={() => setEditingId(null)}
         />
       )}
