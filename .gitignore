@@ -13,3 +13,6 @@ backup.sql
 
 # Celery Beat
 backend/celerybeat-schedule*
+
+# Skrypty startowe
+.dev-processes

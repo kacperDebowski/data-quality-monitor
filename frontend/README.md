@@ -8,6 +8,15 @@ Interfejs systemu monitorowania jakości danych. Aplikacja React (TypeScript, Vi
 - Działający backend: kontenery PostgreSQL i Redis, API (`uvicorn main:app --reload`), worker Celery (`--pool=solo` na Windows) oraz Celery Beat dla uruchomień zaplanowanych. Polecenia są w `CLAUDE.md` w katalogu głównym.
 - Konto użytkownika. Pierwsze konto administratora tworzy `python create_admin.py --email ...` w katalogu `/backend`.
 
+## Szybkie uruchomienie do testów
+
+W katalogu głównym repozytorium (Windows):
+
+- `start.cmd` uruchamia kontenery PostgreSQL i Redis, wykonuje migracje, otwiera cztery okna (API, Worker, Beat, Frontend) i po chwili przeglądarkę z `http://localhost:5173`. Gdy brakuje `frontend/node_modules`, najpierw wykonuje `npm install`.
+- `stop.cmd` zamyka te okna razem z ich procesami i zatrzymuje kontenery.
+
+Wymagane są: działający Docker Desktop, plik `.env` w katalogu głównym i środowisko `backend/venv` z zależnościami. Konto administratora zakłada się raz, ręcznie (`create_admin.py`). Okna zostają otwarte, więc logi i błędy każdej usługi są widoczne.
+
 ## Uruchomienie
 
 ```bash
