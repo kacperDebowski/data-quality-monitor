@@ -5,12 +5,22 @@ interface CardProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
   actions?: ReactNode
   /** Read or inactive content (e.g. an acknowledged notification). */
   muted?: boolean
+  /** Brighter border for content that needs attention (e.g. an unread notification). */
+  highlighted?: boolean
 }
 
-export function Card({ title, actions, muted = false, className = '', children, ...props }: CardProps) {
+export function Card({
+  title,
+  actions,
+  muted = false,
+  highlighted = false,
+  className = '',
+  children,
+  ...props
+}: CardProps) {
   return (
     <section
-      className={`flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-800 p-5 ${muted ? 'bg-zinc-900/60' : 'bg-zinc-900'} ${className}`}
+      className={`flex min-w-0 flex-col gap-4 rounded-xl border p-5 ${highlighted ? 'border-zinc-600' : 'border-zinc-800'} ${muted ? 'bg-zinc-900/60' : 'bg-zinc-900'} ${className}`}
       {...props}
     >
       {(title || actions) && (

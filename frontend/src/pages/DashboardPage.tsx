@@ -1,6 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { getDashboard, getDqsTrend, getQuality, listExecutions } from '../api/dashboard'
-import { listNotifications } from '../api/notifications'
 import { listRules } from '../api/rules'
 import type { Connection, QualityLevel } from '../api/types'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -11,11 +10,12 @@ import { ErrorState } from '../components/ui/ErrorState'
 import { Skeleton } from '../components/ui/Skeleton'
 import { useConnections } from '../context/useConnections'
 import { useResource } from '../hooks/useResource'
+import { useUnreadCount } from '../hooks/useUnreadCount'
 import { DEFAULT_TREND_RANGE, parseTrendRange, trendQuery, type TrendRange } from '../lib/dashboard'
 import { formatDateTime } from '../lib/dates'
 import { AttentionCard } from './dashboard/AttentionCard'
 import { CategoriesCard } from './dashboard/CategoriesCard'
-import { DimensionCards, SummaryCards, UNREAD_LIMIT } from './dashboard/KpiCards'
+import { DimensionCards, SummaryCards } from './dashboard/KpiCards'
 import { QualityCard } from './dashboard/QualityCard'
 import { RecentExecutionsCard } from './dashboard/RecentExecutionsCard'
 import { TrendCard } from './dashboard/TrendCard'
@@ -73,12 +73,9 @@ function SourceDashboard({ connection }: { connection: Connection }) {
     (signal) => listExecutions(connection.id, { limit: RECENT_EXECUTIONS }, signal),
     [connection.id],
   )
-  const unread = useResource(
-    (signal) => listNotifications({ database_id: connection.id, unread: true, limit: UNREAD_LIMIT }, signal),
-    [connection.id],
-  )
+  const { refresh: refreshUnread } = useUnreadCount()
 
-  const resources = [summary, trend, quality, rules, recent, unread]
+  const resources = [summary, trend, quality, rules, recent]
   const refreshing = resources.some((resource) => resource.loading)
 
   function setParam(name: string, value: string | null) {
@@ -111,7 +108,10 @@ function SourceDashboard({ connection }: { connection: Connection }) {
               Ostatnie wykonanie: {formatDateTime(summary.data.last_execution_time)}
             </span>
           )}
-          <Button onClick={() => resources.forEach((resource) => resource.reload())} disabled={refreshing}>
+          <Button onClick={() => {
+              resources.forEach((resource) => resource.reload())
+              refreshUnread()
+            }} disabled={refreshing}>
             {refreshing ? 'Odświeżanie…' : 'Odśwież'}
           </Button>
         </>
@@ -142,7 +142,7 @@ function SourceDashboard({ connection }: { connection: Connection }) {
   return (
     <>
       {header}
-      <SummaryCards summary={summary} unread={unread} threshold={threshold} />
+      <SummaryCards summary={summary} threshold={threshold} />
       <DimensionCards summary={summary} rules={rules.data} threshold={threshold} />
       <div className="grid items-stretch gap-4 lg:grid-cols-3">
         <TrendCard

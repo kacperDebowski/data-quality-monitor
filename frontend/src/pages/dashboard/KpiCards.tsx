@@ -1,8 +1,11 @@
 import { Link } from 'react-router-dom'
-import type { Dashboard, Dimension, Notification, RuleListItem } from '../../api/types'
+import type { Dashboard, Dimension, RuleListItem } from '../../api/types'
 import { Card } from '../../components/ui/Card'
+import { ErrorState } from '../../components/ui/ErrorState'
 import { ProgressBar } from '../../components/ui/ProgressBar'
+import { Skeleton } from '../../components/ui/Skeleton'
 import type { Resource } from '../../hooks/useResource'
+import { useUnreadCount } from '../../hooks/useUnreadCount'
 import {
   activeRulesByDimension,
   isBelowThreshold,
@@ -15,9 +18,6 @@ import { DIMENSION_LABELS, codeLabel } from '../../lib/labels'
 import { pluralPl } from '../../lib/plural'
 import { DIMENSIONS } from '../../lib/rules'
 import { ResourceView } from './ResourceView'
-
-/** The unread list is requested with this limit; a full page means "more than 99". */
-export const UNREAD_LIMIT = 100
 
 const SEGMENT_CLASSES: Record<StatusSegmentKey, { bar: string; text: string }> = {
   success: { bar: 'bg-teal-400', text: 'text-teal-300' },
@@ -46,11 +46,11 @@ const KPI_VALUE = 'text-[40px] leading-none font-semibold tracking-tight tabular
 
 interface SummaryCardsProps {
   summary: Resource<Dashboard>
-  unread: Resource<Notification[]>
   threshold: number | null
 }
 
-export function SummaryCards({ summary, unread, threshold }: SummaryCardsProps) {
+export function SummaryCards({ summary, threshold }: SummaryCardsProps) {
+  const unread = useUnreadCount()
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Card>
@@ -133,18 +133,18 @@ export function SummaryCards({ summary, unread, threshold }: SummaryCardsProps) 
 
       <Card>
         <KpiLabel>Nieprzeczytane powiadomienia</KpiLabel>
-        <ResourceView resource={unread} skeletonClassName="h-16 w-full">
-          {(items) => (
-            <div className="flex flex-col gap-3">
-              <span className={`${KPI_VALUE} text-zinc-50`}>
-                {items.length >= UNREAD_LIMIT ? '99+' : formatInt(items.length)}
-              </span>
-              <Link to="/notifications" className="text-[13px] text-sky-300 underline underline-offset-2 hover:text-sky-200">
-                Przejdź do powiadomień {'\u2192'}
-              </Link>
-            </div>
-          )}
-        </ResourceView>
+        {unread.label !== null ? (
+          <div className="flex flex-col gap-3">
+            <span className={`${KPI_VALUE} text-zinc-50`}>{unread.label}</span>
+            <Link to="/notifications" className="text-[13px] text-sky-300 underline underline-offset-2 hover:text-sky-200">
+              Przejdź do powiadomień {'\u2192'}
+            </Link>
+          </div>
+        ) : unread.error ? (
+          <ErrorState message={unread.error.message} onRetry={unread.refresh} />
+        ) : (
+          <Skeleton className="h-16 w-full" />
+        )}
       </Card>
     </div>
   )

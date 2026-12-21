@@ -6,11 +6,13 @@ import { RequireAuth } from './auth/RequireAuth'
 import { RequireRole } from './auth/RequireRole'
 import { AppShell } from './components/layout/AppShell'
 import { ConnectionProvider } from './context/ConnectionContext'
+import { UnreadCountProvider } from './context/UnreadCountProvider'
 import { ConnectionsPage } from './pages/ConnectionsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { ExecutionsPage } from './pages/ExecutionsPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { NotificationsPage } from './pages/NotificationsPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { RulesPage } from './pages/RulesPage'
 
@@ -36,7 +38,9 @@ function App() {
           <Route
             element={
               <ConnectionProvider>
-                <AppShell />
+                <UnreadCountProvider>
+                  <AppShell />
+                </UnreadCountProvider>
               </ConnectionProvider>
             }
           >
@@ -45,7 +49,7 @@ function App() {
             <Route path="connections" element={<ConnectionsPage />} />
             <Route path="rules" element={<RulesPage />} />
             <Route path="executions" element={<ExecutionsPage />} />
-            <Route path="notifications" element={<PlaceholderPage title="Powiadomienia" />} />
+            <Route path="notifications" element={<NotificationsPage />} />
             <Route element={<RequireRole roles={RULE_EDITORS} />}>
               <Route path="profiling" element={<PlaceholderPage title="Profilowanie danych" />} />
             </Route>

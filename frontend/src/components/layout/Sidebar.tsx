@@ -3,6 +3,7 @@ import type { Role } from '../../api/types'
 import { ADMINS, RULE_EDITORS, hasRole } from '../../auth/permissions'
 import { useAuth } from '../../auth/useAuth'
 import { useConnections } from '../../context/useConnections'
+import { useUnreadCount } from '../../hooks/useUnreadCount'
 import { Select } from '../ui/Select'
 import { Skeleton } from '../ui/Skeleton'
 import { Logo } from './Logo'
@@ -12,6 +13,8 @@ interface NavItem {
   label: string
   /** Roles that see the item; undefined means every logged-in user. */
   roles?: Role[]
+  /** Shows the unread notifications badge. */
+  unreadBadge?: boolean
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -20,7 +23,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/rules', label: 'Katalog reguł' },
   { to: '/executions', label: 'Historia wykonań' },
   { to: '/profiling', label: 'Profilowanie', roles: RULE_EDITORS },
-  { to: '/notifications', label: 'Powiadomienia' },
+  { to: '/notifications', label: 'Powiadomienia', unreadBadge: true },
   { to: '/users', label: 'Użytkownicy', roles: ADMINS },
 ]
 
@@ -65,6 +68,19 @@ function initialsFromEmail(email: string): string {
   return initials.toUpperCase()
 }
 
+function UnreadBadge() {
+  const { count, label } = useUnreadCount()
+  if (!count || !label) {
+    return null
+  }
+  return (
+    <span className="min-w-5 rounded-full bg-sky-400 px-1.5 text-center text-[11px] leading-5 font-semibold text-sky-950 tabular-nums">
+      <span aria-hidden="true">{label}</span>
+      <span className="sr-only">, nieprzeczytane: {label}</span>
+    </span>
+  )
+}
+
 export function Sidebar() {
   const { user, logout } = useAuth()
   if (!user) {
@@ -97,6 +113,7 @@ export function Sidebar() {
                 }
               >
                 {item.label}
+                {item.unreadBadge && <UnreadBadge />}
               </NavLink>
             </li>
           ))}
