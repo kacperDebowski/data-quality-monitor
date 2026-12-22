@@ -54,3 +54,41 @@ export function panelRevealBehavior(
   }
   return reducedMotion ? 'auto' : 'smooth'
 }
+
+export type PanelRevealStep =
+  /** Keep the request: the panel does not show the requested item yet. */
+  | { kind: 'wait' }
+  /** Drop the request without scrolling: the panel stands beside the table. */
+  | { kind: 'done' }
+  /** Scroll the panel heading into view, focus it and drop the request. */
+  | { kind: 'reveal'; behavior: ScrollBehavior }
+
+export interface PanelRevealInput<K> {
+  /** Key of the item the user picked; null without a pending request. */
+  target: K | null
+  /** Key of the item the panel shows now. */
+  selected: K | null
+  headingReady: boolean
+  viewportWidth: number
+  minWidth: number
+  reducedMotion: boolean
+}
+
+/**
+ * Whether to reveal the side panel now. A selection kept in the page address reaches the panel a render
+ * later than the click, so the request waits until the panel shows the picked item.
+ */
+export function panelRevealStep<K>({
+  target,
+  selected,
+  headingReady,
+  viewportWidth,
+  minWidth,
+  reducedMotion,
+}: PanelRevealInput<K>): PanelRevealStep {
+  if (target === null || !Object.is(target, selected) || !headingReady) {
+    return { kind: 'wait' }
+  }
+  const behavior = panelRevealBehavior(viewportWidth, minWidth, reducedMotion)
+  return behavior === null ? { kind: 'done' } : { kind: 'reveal', behavior }
+}

@@ -122,6 +122,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
   const selectedEntry = items.find((item) => item.id === filters.executionId) ?? null
   const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
     SIDE_PANEL_LAYOUTS.executions.minWidth,
+    selectedEntry?.id ?? null,
   )
   const filteredRule = filters.ruleId !== null ? rulesById.get(filters.ruleId) : undefined
 
@@ -236,7 +237,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
         rowKey={(entry) => entry.id}
         onRowClick={(entry) => {
           updateParams({ execution: String(entry.id) }, false)
-          revealPanel()
+          revealPanel(entry.id)
         }}
         selectedKey={selectedEntry?.id ?? null}
         empty="Brak wykonań dla wybranych filtrów."

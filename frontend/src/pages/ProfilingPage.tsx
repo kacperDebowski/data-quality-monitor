@@ -94,9 +94,6 @@ function SourceProfiling({ connection }: { connection: Connection }) {
   const table = searchParams.get('table') || tables[0]?.qualified_name || ''
   const column = searchParams.get('column') ?? ALL_COLUMNS
   const selectedColumn = searchParams.get('selected')
-  const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
-    SIDE_PANEL_LAYOUTS.profiling.minWidth,
-  )
   const tableSchema = tables.find((item) => item.qualified_name === table)
 
   const results = useResource<ProfilingResult[] | null>(
@@ -176,6 +173,10 @@ function SourceProfiling({ connection }: { connection: Connection }) {
   const latest = results.data ? latestProfile(results.data) : null
   const dataTypes = new Map((tableSchema?.columns ?? []).map((item) => [item.name, item.data_type]))
   const selectedResult = results.data?.find((result) => result.target_column === selectedColumn) ?? null
+  const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
+    SIDE_PANEL_LAYOUTS.profiling.minWidth,
+    selectedResult?.target_column ?? null,
+  )
 
   const tableOptions: SelectOption[] = tables.map((item) => ({ value: item.qualified_name, label: item.qualified_name }))
   if (table && !tableOptions.some((option) => option.value === table)) {
@@ -260,7 +261,7 @@ function SourceProfiling({ connection }: { connection: Connection }) {
         rowKey={(result) => result.target_column}
         onRowClick={(result) => {
           updateParams({ selected: result.target_column })
-          revealPanel()
+          revealPanel(result.target_column)
         }}
         selectedKey={selectedResult?.target_column ?? null}
         compact

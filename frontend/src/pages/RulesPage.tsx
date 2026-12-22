@@ -129,15 +129,16 @@ function RulesCatalog({ connection }: { connection: Connection }) {
 
   const rules = useResource((signal) => listRules(connection.id, signal), [connection.id])
   const [editingId, setEditingId] = useState<number | null>(null)
-  const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
-    SIDE_PANEL_LAYOUTS.rules.minWidth,
-  )
   const [notices, setNotices] = useState<Notice[]>([])
   const [announcement, setAnnouncement] = useState('')
 
   const allRules = rules.data ?? []
   const visibleRules = filterRules(allRules, filters)
   const editingRule = allRules.find((rule) => rule.id === editingId) ?? null
+  const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
+    SIDE_PANEL_LAYOUTS.rules.minWidth,
+    editingRule?.id ?? null,
+  )
 
   const scrolledToRef = useRef<number | null>(null)
   useEffect(() => {
@@ -257,7 +258,7 @@ function RulesCatalog({ connection }: { connection: Connection }) {
               type="button"
               onClick={() => {
                 setEditingId(rule.id)
-                revealPanel()
+                revealPanel(rule.id)
               }}
               className="cursor-pointer text-left text-zinc-50 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
               aria-label={`Edytuj regułę „${rule.name}”`}

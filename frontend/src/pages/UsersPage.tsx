@@ -47,10 +47,11 @@ export function UsersPage() {
   }
   const [notices, setNotices] = useState<Notice[]>([])
   const [passwordUserId, setPasswordUserId] = useState<number | null>(null)
+  const passwordUser = users.data?.find((user) => user.id === passwordUserId) ?? null
   const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
     SIDE_PANEL_LAYOUTS.users.minWidth,
+    passwordUser?.id ?? null,
   )
-  const passwordUser = users.data?.find((user) => user.id === passwordUserId) ?? null
 
   function showNotice(notice: Notice) {
     setNotices((current) => [...current.filter((item) => item.key !== notice.key), notice])
@@ -159,7 +160,7 @@ export function UsersPage() {
           size="sm"
           onClick={() => {
             setPasswordUserId(user.id)
-            revealPanel()
+            revealPanel(user.id)
           }}
           aria-label={`Zmień hasło użytkownika ${user.email}`}
         >
