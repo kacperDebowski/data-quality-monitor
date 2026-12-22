@@ -46,6 +46,8 @@ export function ChannelsPanel({ databaseId, channels, headingRef }: ChannelsPane
   const formHeadingRef = useRef<HTMLHeadingElement>(null)
   const panelHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const pendingFocus = useRef<'form' | 'panel' | null>(null)
+  // Also re-runs the focus effect when the form state stays the same, e.g. after deleting a channel.
+  const [focusRequests, setFocusRequests] = useState(0)
   const formKey = form.kind === 'edit' ? `edit-${form.channel.id}` : form.kind
 
   useEffect(() => {
@@ -56,7 +58,12 @@ export function ChannelsPanel({ databaseId, channels, headingRef }: ChannelsPane
     pendingFocus.current = null
     target.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' })
     target.focus({ preventScroll: true })
-  }, [formKey, reducedMotion])
+  }, [formKey, focusRequests, reducedMotion])
+
+  function requestFocus(target: 'form' | 'panel') {
+    pendingFocus.current = target
+    setFocusRequests((current) => current + 1)
+  }
 
   function setPanelHeading(element: HTMLHeadingElement | null) {
     panelHeadingRef.current = element
@@ -68,13 +75,13 @@ export function ChannelsPanel({ databaseId, channels, headingRef }: ChannelsPane
   }
 
   function openForm(next: FormState) {
-    pendingFocus.current = 'form'
+    requestFocus('form')
     setNotice(null)
     setForm(next)
   }
 
   function closeForm(message: string | null = null) {
-    pendingFocus.current = 'panel'
+    requestFocus('panel')
     setNotice(message)
     setForm({ kind: 'closed' })
   }
@@ -118,6 +125,8 @@ export function ChannelsPanel({ databaseId, channels, headingRef }: ChannelsPane
         setForm({ kind: 'closed' })
       }
       setNotice(`Usunięto webhook ${label}.`)
+      // The dialog returns focus to the "Usuń" button of a channel that no longer exists.
+      requestFocus('panel')
       channels.reload()
     } catch (error) {
       setDeleteError(normalizeError(error).message)
@@ -217,8 +226,8 @@ export function ChannelsPanel({ databaseId, channels, headingRef }: ChannelsPane
       >
         <p className="text-xs text-zinc-400">
           {channels.data ? `${channelCountLabel(list.length)} tej bazy. ` : ''}
-          Odbiorcą jest administrator; wiadomość zawiera metadane i podpis HMAC-SHA256 w nagłówku X-DQM-Signature. Adres
-          i sekret nie są pokazywane po zapisie.
+          Kanałami zarządza administrator. Wiadomość zawiera metadane powiadomienia i podpis HMAC-SHA256 w nagłówku
+          X-DQM-Signature. Adres i sekret nie są pokazywane po zapisie.
         </p>
         {notice && (
           <InlineAlert tone="success" onDismiss={() => setNotice(null)}>

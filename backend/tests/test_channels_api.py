@@ -327,8 +327,14 @@ def add_delivery(session_factory, connection_id, channel_id, status, **fields):
 
 @pytest.fixture
 def queued(monkeypatch):
+    """Delivery ids published by the retry endpoint; the publish options are checked as well."""
     ids = []
-    monkeypatch.setattr(celery_worker.deliver_notification, "delay", ids.append)
+
+    def apply_async(args, **options):
+        assert options == celery_worker.FAST_PUBLISH_OPTIONS
+        ids.append(args[0])
+
+    monkeypatch.setattr(celery_worker.deliver_notification, "apply_async", apply_async)
     return ids
 
 
@@ -453,10 +459,10 @@ def test_retry_reports_unavailable_queue_and_can_be_repeated(
         session_factory, connection_id, channel_id, models.DeliveryStatus.FAILED, attempts=3
     )
 
-    def broker_down(delivery_id):
+    def broker_down(args, **options):
         raise ConnectionError("broker unavailable")
 
-    monkeypatch.setattr(celery_worker.deliver_notification, "delay", broker_down)
+    monkeypatch.setattr(celery_worker.deliver_notification, "apply_async", broker_down)
     response = client.post(f"/deliveries/{delivery_id}/retry")
 
     assert response.status_code == 503
@@ -467,7 +473,11 @@ def test_retry_reports_unavailable_queue_and_can_be_repeated(
         assert delivery.error_message == celery_worker.QUEUE_FAILED_MESSAGE
 
     queued = []
-    monkeypatch.setattr(celery_worker.deliver_notification, "delay", queued.append)
+
+    def apply_async(args, **options):
+        queued.append(args[0])
+
+    monkeypatch.setattr(celery_worker.deliver_notification, "apply_async", apply_async)
     response = client.post(f"/deliveries/{delivery_id}/retry")
 
     assert response.status_code == 200
@@ -485,7 +495,7 @@ def test_only_failed_deliveries_can_be_retried(
     response = client.post(f"/deliveries/{delivery_id}/retry")
 
     assert response.status_code == 409
-    assert "tylko nieudaną dostawę" in response.json()["detail"]
+    assert response.json()["detail"] == "Ponowić można tylko dostawę, która się nie powiodła."
     assert queued == []
 
 

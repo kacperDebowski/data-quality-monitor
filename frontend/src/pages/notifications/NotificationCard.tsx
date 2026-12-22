@@ -25,6 +25,7 @@ interface NotificationCardProps {
   /** Steward and admin may retry a failed webhook delivery. */
   canRetry: boolean
   onRetried: (delivery: NotificationDelivery) => void
+  onRetryConflict: () => void
 }
 
 export function NotificationCard({
@@ -33,6 +34,7 @@ export function NotificationCard({
   onAcknowledged,
   canRetry,
   onRetried,
+  onRetryConflict,
 }: NotificationCardProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -82,7 +84,12 @@ export function NotificationCard({
       </div>
       {error && <InlineAlert tone="error">{error}</InlineAlert>}
       {notification.deliveries.length > 0 && (
-        <DeliveryList deliveries={notification.deliveries} canRetry={canRetry} onRetried={onRetried} />
+        <DeliveryList
+          deliveries={notification.deliveries}
+          canRetry={canRetry}
+          onRetried={onRetried}
+          onConflict={onRetryConflict}
+        />
       )}
     </Card>
   )

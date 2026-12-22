@@ -125,7 +125,7 @@ def retry_delivery(delivery_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Nie znaleziono takiej dostawy")
     if delivery.status != models.DeliveryStatus.FAILED:
         raise HTTPException(
-            status_code=409, detail="Ponowić można tylko nieudaną dostawę (status failed)."
+            status_code=409, detail="Ponowić można tylko dostawę, która się nie powiodła."
         )
     delivery.status = models.DeliveryStatus.PENDING
     delivery.attempts = 0
@@ -133,6 +133,6 @@ def retry_delivery(delivery_id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(delivery)
     # Queued after the commit, so the task sees the PENDING status (ADR-035 pattern).
-    if not queue_delivery(db, delivery.id):
+    if not queue_delivery(db, delivery.id, fail_fast=True):
         raise HTTPException(status_code=503, detail=QUEUE_UNAVAILABLE_MESSAGE)
     return delivery_response(delivery, schemas.channel_label(delivery.channel))

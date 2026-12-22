@@ -229,10 +229,27 @@ def queue_deliveries(db, notifications: list[models.Notification]) -> None:
         queue_delivery(db, delivery_id)
 
 
-def queue_delivery(db, delivery_id: int) -> bool:
+# Publishing from an API request fails fast: with Redis down, the result subscription of the Redis
+# backend retries for about a minute, and nobody reads this task's result; one broker retry is
+# enough.
+FAST_PUBLISH_OPTIONS = {
+    "ignore_result": True,
+    "retry_policy": {
+        "max_retries": 1,
+        "interval_start": 0,
+        "interval_step": 0.2,
+        "interval_max": 0.2,
+    },
+}
+
+
+def queue_delivery(db, delivery_id: int, fail_fast: bool = False) -> bool:
     """Queues one committed delivery; False when the broker refused it."""
     try:
-        deliver_notification.delay(delivery_id)
+        if fail_fast:
+            deliver_notification.apply_async((delivery_id,), **FAST_PUBLISH_OPTIONS)
+        else:
+            deliver_notification.delay(delivery_id)
         return True
     except Exception:
         logger.exception("Failed to queue webhook delivery %s", delivery_id)

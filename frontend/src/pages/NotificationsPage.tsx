@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { listChannels } from '../api/channels'
 import { listNotifications } from '../api/notifications'
@@ -30,6 +30,7 @@ import {
   filterNotifications,
   hasPendingDeliveries,
   parseNotificationFilters,
+  shouldPollOnLoad,
   withAcknowledgements,
   withDeliveries,
 } from '../lib/notifications'
@@ -123,6 +124,7 @@ function SourceNotifications({ connection }: { connection: Connection }) {
   if (notifications.data !== seenData) {
     setSeenData(notifications.data)
     setPolled(null)
+    setRetried([])
   }
   const [announcement, setAnnouncement] = useState('')
   const [pollingError, setPollingError] = useState<string | null>(null)
@@ -137,10 +139,18 @@ function SourceNotifications({ connection }: { connection: Connection }) {
     },
     intervalMs: DELIVERY_POLL_INTERVAL_MS,
     timeoutMs: DELIVERY_POLL_TIMEOUT_MS,
-    onDone: () => setAnnouncement('Zakończono wysyłkę ponowionych dostaw.'),
+    onDone: () => setAnnouncement('Żadna dostawa nie jest już w kolejce.'),
     onTimeout: () => setPollingError(POLL_TIMEOUT_MESSAGE),
     onError: (error) => setPollingError(`Nie udało się odświeżyć stanu dostaw: ${error.message}`),
   })
+
+  // A delivery may still be queued when the screen opens (a fresh notification or an earlier retry).
+  const { start: startPolling } = polling
+  useEffect(() => {
+    if (shouldPollOnLoad(notifications.data)) {
+      startPolling()
+    }
+  }, [notifications.data, startPolling])
 
   const items = withDeliveries(withAcknowledgements(polled ?? notifications.data ?? [], acknowledged), retried)
   const ofRule = filterNotifications(items, { unreadOnly: false, ruleId: filters.ruleId })
@@ -220,6 +230,7 @@ function SourceNotifications({ connection }: { connection: Connection }) {
               onAcknowledged={handleAcknowledged}
               canRetry={canAcknowledge}
               onRetried={handleRetried}
+              onRetryConflict={notifications.reload}
             />
           </li>
         ))}

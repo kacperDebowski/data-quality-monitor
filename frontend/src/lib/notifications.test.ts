@@ -10,6 +10,8 @@ import {
   hasPendingDeliveries,
   notificationLink,
   parseNotificationFilters,
+  shouldPollOnLoad,
+  shouldReloadAfterRetryError,
   unreadLabel,
   withAcknowledgements,
   withDeliveries,
@@ -118,12 +120,16 @@ describe('deliveries', () => {
 
   it('summarises attempts with the Polish plural and the last attempt time', () => {
     const time = formatDateTime('2026-12-22T10:15:00')
-    expect(deliverySummary(delivery(1, { attempts: 1 }))).toBe(`1 próba · ostatnia próba ${time}`)
-    expect(deliverySummary(delivery(1, { attempts: 3 }))).toBe(`3 próby · ostatnia próba ${time}`)
+    expect(deliverySummary(delivery(1, { status: 'sent', attempts: 1 }))).toBe(`1 próba · ostatnia próba ${time}`)
+    expect(deliverySummary(delivery(1, { status: 'failed', attempts: 3 }))).toBe(`3 próby · ostatnia próba ${time}`)
     expect(deliverySummary(delivery(1, { attempts: 5 }))).toBe(`5 prób · ostatnia próba ${time}`)
+  })
+
+  it('describes a delivery without an attempt by its status', () => {
     expect(deliverySummary(delivery(1, { status: 'pending', attempts: 0, last_attempt_at: null }))).toBe(
       'oczekuje na pierwszą próbę',
     )
+    expect(deliverySummary(delivery(1, { status: 'failed', attempts: 0, last_attempt_at: null }))).toBe('bez prób')
   })
 
   it('allows retrying only a failed delivery', () => {
@@ -135,6 +141,21 @@ describe('deliveries', () => {
   it('finds queued deliveries', () => {
     expect(hasPendingDeliveries([notification(1), notification(2, { deliveries: [delivery(5)] })])).toBe(false)
     expect(hasPendingDeliveries([notification(2, { deliveries: [delivery(5, { status: 'pending' })] })])).toBe(true)
+  })
+
+  it('polls on load only when something is queued', () => {
+    expect(shouldPollOnLoad(null)).toBe(false)
+    expect(shouldPollOnLoad([])).toBe(false)
+    expect(shouldPollOnLoad([notification(1), notification(2, { deliveries: [delivery(5, { status: 'sent' })] })])).toBe(
+      false,
+    )
+    expect(shouldPollOnLoad([notification(2, { deliveries: [delivery(5, { status: 'pending' })] })])).toBe(true)
+  })
+
+  it('reloads the list after a 409 retry, not after a 503', () => {
+    expect(shouldReloadAfterRetryError(409)).toBe(true)
+    expect(shouldReloadAfterRetryError(503)).toBe(false)
+    expect(shouldReloadAfterRetryError(null)).toBe(false)
   })
 
   it('puts updated deliveries into their notifications', () => {

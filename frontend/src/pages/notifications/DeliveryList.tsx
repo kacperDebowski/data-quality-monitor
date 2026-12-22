@@ -1,10 +1,15 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { retryDelivery } from '../../api/notifications'
 import type { DeliveryStatus, NotificationDelivery } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { InlineAlert } from '../../components/ui/InlineAlert'
 import { normalizeError } from '../../lib/errors'
-import { canRetryDelivery, deliveryStatusLabel, deliverySummary } from '../../lib/notifications'
+import {
+  canRetryDelivery,
+  deliveryStatusLabel,
+  deliverySummary,
+  shouldReloadAfterRetryError,
+} from '../../lib/notifications'
 
 // The word carries the state; the symbol and the colour only repeat it.
 const STATUS_LOOK: Record<DeliveryStatus, { symbol: string; className: string }> = {
@@ -17,20 +22,29 @@ interface DeliveryListProps {
   deliveries: NotificationDelivery[]
   canRetry: boolean
   onRetried: (delivery: NotificationDelivery) => void
+  /** A 409 retry: the delivery changed meanwhile, so the list has to be read again. */
+  onConflict: () => void
 }
 
-export function DeliveryList({ deliveries, canRetry, onRetried }: DeliveryListProps) {
+export function DeliveryList({ deliveries, canRetry, onRetried, onConflict }: DeliveryListProps) {
   const [retryingId, setRetryingId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
 
   async function handleRetry(delivery: NotificationDelivery) {
     setRetryingId(delivery.id)
     setError(null)
     try {
       onRetried(await retryDelivery(delivery.id))
+      // The "Ponów" button disappears with the queued delivery, so focus would fall to the page body.
+      headingRef.current?.focus()
     } catch (retryError) {
       // 503 (queue unavailable) and 409 (already retried) come with a Polish message from the API.
-      setError(normalizeError(retryError).message)
+      const apiError = normalizeError(retryError)
+      setError(apiError.message)
+      if (shouldReloadAfterRetryError(apiError.status)) {
+        onConflict()
+      }
     } finally {
       setRetryingId(null)
     }
@@ -38,7 +52,13 @@ export function DeliveryList({ deliveries, canRetry, onRetried }: DeliveryListPr
 
   return (
     <div className="flex flex-col gap-2 border-t border-zinc-800 pt-3">
-      <h3 className="text-[11px] font-medium tracking-[0.06em] text-zinc-400 uppercase">Dostarczanie</h3>
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-[11px] font-medium tracking-[0.06em] text-zinc-400 uppercase focus:outline-none"
+      >
+        Dostarczanie
+      </h2>
       <ul className="flex flex-col gap-2">
         {deliveries.map((delivery) => {
           const look = STATUS_LOOK[delivery.status]

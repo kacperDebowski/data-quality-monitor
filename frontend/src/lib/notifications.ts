@@ -84,10 +84,13 @@ export function deliveryStatusLabel(status: DeliveryStatus): string {
   return DELIVERY_STATUS_LABELS[status]
 }
 
-/** "3 próby · ostatnia próba 22.12.2026, 10:15"; a queued delivery without an attempt says so. */
+/**
+ * "3 próby · ostatnia próba 22.12.2026, 10:15". Without an attempt a queued delivery waits for its first
+ * one, and a failed one never reached the queue.
+ */
 export function deliverySummary(delivery: NotificationDelivery): string {
   if (delivery.attempts === 0) {
-    return 'oczekuje na pierwszą próbę'
+    return delivery.status === 'pending' ? 'oczekuje na pierwszą próbę' : 'bez prób'
   }
   return `${pluralPl(delivery.attempts, 'próba', 'próby', 'prób')} · ${formatLastAttempt(delivery.last_attempt_at)}`
 }
@@ -99,6 +102,19 @@ export function canRetryDelivery(delivery: NotificationDelivery): boolean {
 
 export function hasPendingDeliveries(items: Notification[]): boolean {
   return items.some((item) => item.deliveries.some((delivery) => delivery.status === 'pending'))
+}
+
+/** Polling starts on entering the screen only when the loaded list has a queued delivery. */
+export function shouldPollOnLoad(items: Notification[] | null): boolean {
+  return items !== null && hasPendingDeliveries(items)
+}
+
+/**
+ * What a failed retry does besides showing the API message: 409 means the delivery is no longer
+ * failed (e.g. retried by someone else), so the list is reloaded; after 503 it stays failed.
+ */
+export function shouldReloadAfterRetryError(status: number | null): boolean {
+  return status === 409
 }
 
 /** Puts deliveries returned by the API (e.g. by a retry) into their notifications. */
