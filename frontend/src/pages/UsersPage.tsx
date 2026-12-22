@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { listUsers, updateUser } from '../api/users'
 import type { Role, User, UserUpdate } from '../api/types'
 import { useAuth } from '../auth/useAuth'
+import { usePanelReveal } from '../hooks/useMediaQuery'
+import { SIDE_PANEL_LAYOUTS } from '../lib/layout'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -45,6 +47,9 @@ export function UsersPage() {
   }
   const [notices, setNotices] = useState<Notice[]>([])
   const [passwordUserId, setPasswordUserId] = useState<number | null>(null)
+  const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
+    SIDE_PANEL_LAYOUTS.users.minWidth,
+  )
   const passwordUser = users.data?.find((user) => user.id === passwordUserId) ?? null
 
   function showNotice(notice: Notice) {
@@ -152,7 +157,10 @@ export function UsersPage() {
       render: (user) => (
         <Button
           size="sm"
-          onClick={() => setPasswordUserId(user.id)}
+          onClick={() => {
+            setPasswordUserId(user.id)
+            revealPanel()
+          }}
           aria-label={`Zmień hasło użytkownika ${user.email}`}
         >
           Zmień hasło
@@ -190,7 +198,7 @@ export function UsersPage() {
   return (
     <>
       <PageHeader context="Konta i role (ADMIN)" title="Użytkownicy" />
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1440px]:grid-cols-[minmax(0,1fr)_320px]">
+      <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${SIDE_PANEL_LAYOUTS.users.gridClass}`}>
         <Card className="min-w-0">
           {notices.map((notice) => (
             <InlineAlert key={notice.key} tone={notice.tone} onDismiss={() => dismissNotice(notice.key)}>
@@ -209,6 +217,7 @@ export function UsersPage() {
           onCreated={handleCreated}
           onPasswordChanged={handlePasswordChanged}
           onCancelPassword={() => setPasswordUserId(null)}
+          passwordHeadingRef={panelHeadingRef}
         />
       </div>
     </>

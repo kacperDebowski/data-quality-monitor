@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { listRules } from '../api/rules'
+import { usePanelReveal } from '../hooks/useMediaQuery'
+import { SIDE_PANEL_LAYOUTS } from '../lib/layout'
 import type { Connection, Rule, RuleListItem } from '../api/types'
 import { RULE_EDITORS, hasRole } from '../auth/permissions'
 import { useAuth } from '../auth/useAuth'
@@ -127,6 +129,9 @@ function RulesCatalog({ connection }: { connection: Connection }) {
 
   const rules = useResource((signal) => listRules(connection.id, signal), [connection.id])
   const [editingId, setEditingId] = useState<number | null>(null)
+  const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
+    SIDE_PANEL_LAYOUTS.rules.minWidth,
+  )
   const [notices, setNotices] = useState<Notice[]>([])
   const [announcement, setAnnouncement] = useState('')
 
@@ -250,7 +255,10 @@ function RulesCatalog({ connection }: { connection: Connection }) {
           {canEdit ? (
             <button
               type="button"
-              onClick={() => setEditingId(rule.id)}
+              onClick={() => {
+                setEditingId(rule.id)
+                revealPanel()
+              }}
               className="cursor-pointer text-left text-zinc-50 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
               aria-label={`Edytuj regułę „${rule.name}”`}
             >
@@ -349,7 +357,7 @@ function RulesCatalog({ connection }: { connection: Connection }) {
 
   return (
     <div
-      className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${canEdit ? 'min-[1440px]:grid-cols-[minmax(0,1fr)_320px]' : ''}`}
+      className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${canEdit ? SIDE_PANEL_LAYOUTS.rules.gridClass : ''}`}
     >
       <Card className="min-w-0">
         <div className="flex flex-wrap items-end gap-3">
@@ -410,6 +418,7 @@ function RulesCatalog({ connection }: { connection: Connection }) {
           onDeleted={handleDeleted}
           onMissing={handleMissing}
           onCloseEdit={() => setEditingId(null)}
+          editHeadingRef={panelHeadingRef}
         />
       )}
     </div>

@@ -1,5 +1,5 @@
 import { Area, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, usePlotArea } from 'recharts'
-import { labeledAlertTimes, type TrendPoint } from '../../lib/dashboard'
+import { alertLabelPlacements, type AlertLabelPlacement, type TrendPoint } from '../../lib/dashboard'
 import { formatDayMonth } from '../../lib/dates'
 import { formatPercent } from '../../lib/format'
 
@@ -39,20 +39,20 @@ interface AlertLabelProps {
   cx: number
   cy: number
   text: string
+  placement: AlertLabelPlacement
 }
 
 /**
- * Label box of an alert point, above the point when there is room and below it otherwise, always
- * clamped to the plot area, so it neither leaves the chart nor covers the X axis.
+ * Label box of an alert point on the given side of the point, clamped to the plot area, so it neither
+ * leaves the chart nor covers the X axis.
  */
-function AlertLabel({ cx, cy, text }: AlertLabelProps) {
+function AlertLabel({ cx, cy, text, placement }: AlertLabelProps) {
   const plot = usePlotArea()
   if (!plot) {
     return null
   }
   const width = Math.min(text.length * LABEL_CHAR_WIDTH + 16, plot.width)
-  const above = cy - LABEL_GAP - LABEL_HEIGHT
-  const preferred = above >= plot.y ? above : cy + LABEL_GAP
+  const preferred = placement === 'above' ? cy - LABEL_GAP - LABEL_HEIGHT : cy + LABEL_GAP
   const y = Math.max(plot.y, Math.min(preferred, plot.y + plot.height - LABEL_HEIGHT))
   const x = Math.max(plot.x, Math.min(cx - width / 2, plot.x + plot.width - width))
   return (
@@ -83,7 +83,7 @@ function axisTicks(min: number): number[] {
 export function TrendChart({ points, threshold, domainMin, hourly }: TrendChartProps) {
   const pointLabel = (time: number) => (hourly ? `${formatDayMonth(new Date(time))} ${timeFormat.format(time)}` : formatDayMonth(new Date(time)))
   const alerts = points.filter((point) => point.alert !== null)
-  const labeled = labeledAlertTimes(points)
+  const placements = alertLabelPlacements(points)
   const description =
     `Trend DQS: ${points.length} punktów, od ${formatPercent(points[0]?.dqs)} do ${formatPercent(points.at(-1)?.dqs)}` +
     (threshold !== null ? `, próg alertu ${formatPercent(threshold)}` : '') +
@@ -98,10 +98,11 @@ export function TrendChart({ points, threshold, domainMin, hourly }: TrendChartP
     return (
       <g key={`alert-${index}`}>
         <circle cx={cx} cy={cy} r={5} fill={ALERT_COLOR} stroke={SURFACE_COLOR} strokeWidth={2} />
-        {labeled.has(payload.time) && (
+        {placements.has(payload.time) && (
           <AlertLabel
             cx={cx}
             cy={cy}
+            placement={placements.get(payload.time) ?? 'above'}
             text={`${pointLabel(payload.time)} · ${formatPercent(payload.alert)} · alert DQS_BELOW_THRESHOLD`}
           />
         )}

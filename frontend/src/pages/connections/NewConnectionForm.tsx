@@ -101,7 +101,7 @@ export function NewConnectionForm() {
         </div>
         {error && <InlineAlert tone="error">{error}</InlineAlert>}
         {success && <InlineAlert tone="success">{success}</InlineAlert>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={saving}>
             {saving ? 'Zapisywanie…' : 'Zapisz połączenie'}
           </Button>

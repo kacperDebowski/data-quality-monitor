@@ -1,5 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { getSourceSchema } from '../../api/connections'
+import { SIDE_PANEL_LAYOUTS } from '../../lib/layout'
 import { createRule, deleteRule, updateRule } from '../../api/rules'
 import type {
   CheckType,
@@ -69,6 +70,8 @@ interface RulePanelProps {
   /** The rule was removed elsewhere (404 on delete). */
   onMissing: (rule: Rule) => void
   onCloseEdit: () => void
+  /** Heading of the edit mode, focused when the panel is brought into view. */
+  editHeadingRef?: Ref<HTMLHeadingElement>
 }
 
 /**
@@ -84,11 +87,12 @@ export function RulePanel({
   onDeleted,
   onMissing,
   onCloseEdit,
+  editHeadingRef,
 }: RulePanelProps) {
   const schema = useResource((signal) => getSourceSchema(connectionId, signal), [connectionId])
 
   return (
-    <div className="flex flex-col gap-4 min-[1440px]:sticky min-[1440px]:top-6 min-[1440px]:max-h-[calc(100vh-3rem)] min-[1440px]:overflow-y-auto">
+    <div className={`flex flex-col gap-4 ${SIDE_PANEL_LAYOUTS.rules.stickyClass}`}>
       <div hidden={editingRule !== null}>
         <Card title="Nowa reguła">
           <RuleCreateForm
@@ -103,7 +107,7 @@ export function RulePanel({
         </Card>
       </div>
       {editingRule && (
-        <Card title="Edycja reguły">
+        <Card title="Edycja reguły" titleRef={editHeadingRef}>
           <RuleEditForm
             key={editingRule.id}
             rule={editingRule}

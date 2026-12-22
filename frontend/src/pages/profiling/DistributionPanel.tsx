@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { Link } from 'react-router-dom'
 import type { ProfilingResult } from '../../api/types'
 import { Card } from '../../components/ui/Card'
@@ -7,7 +8,13 @@ import { distributionRows, newRulePath, remainingValues } from '../../lib/profil
 import { pluralPl } from '../../lib/plural'
 import { displayTable } from '../../lib/rules'
 
-export function DistributionPanel({ result }: { result: ProfilingResult }) {
+interface DistributionPanelProps {
+  result: ProfilingResult
+  /** Focused when the panel is brought into view. */
+  headingRef?: Ref<HTMLHeadingElement>
+}
+
+export function DistributionPanel({ result, headingRef }: DistributionPanelProps) {
   const rows = distributionRows(result)
   const remaining = remainingValues(result)
   const name = `${displayTable(result.target_table)}.${result.target_column}`
@@ -16,7 +23,9 @@ export function DistributionPanel({ result }: { result: ProfilingResult }) {
     <Card>
       <div className="flex flex-col gap-1">
         <span className="text-xs text-zinc-400">Rozkład wartości · 10 najczęstszych</span>
-        <h2 className="font-mono text-[15px] font-semibold break-all text-zinc-50">{name}</h2>
+        <h2 ref={headingRef} tabIndex={-1} className="font-mono text-[15px] font-semibold break-all text-zinc-50 focus:outline-none">
+          {name}
+        </h2>
       </div>
       {rows.length === 0 ? (
         <p className="text-[13px] text-zinc-400">Brak wartości innych niż NULL.</p>

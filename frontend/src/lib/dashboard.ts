@@ -69,13 +69,16 @@ export function trendPoints(snapshots: DqsSnapshot[], threshold: number | null):
   })
 }
 
+export type AlertLabelPlacement = 'above' | 'below'
+
 /**
- * Times of the newest alert points that get a permanent label; the older ones keep only the marker and
- * the tooltip, so labels do not cover each other (ADR-042).
+ * Newest alert points that get a permanent label, by time: the newest above its point, the one before
+ * it below, so two close points do not cover each other's labels. Older points keep only the marker
+ * and the tooltip (ADR-042).
  */
-export function labeledAlertTimes(points: TrendPoint[], max = 2): Set<number> {
-  const alerts = points.filter((point) => point.alert !== null)
-  return new Set(alerts.slice(Math.max(0, alerts.length - max)).map((point) => point.time))
+export function alertLabelPlacements(points: TrendPoint[], max = 2): Map<number, AlertLabelPlacement> {
+  const newestFirst = points.filter((point) => point.alert !== null).reverse().slice(0, max)
+  return new Map(newestFirst.map((point, index) => [point.time, index % 2 === 0 ? 'above' : 'below']))
 }
 
 /** Lower bound of the Y axis: the multiple of 5 pp below the data and the threshold, at least 0. */

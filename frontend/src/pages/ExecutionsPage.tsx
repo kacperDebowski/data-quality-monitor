@@ -1,6 +1,8 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { listExecutions } from '../api/dashboard'
 import { listRules } from '../api/rules'
+import { usePanelReveal } from '../hooks/useMediaQuery'
+import { SIDE_PANEL_LAYOUTS } from '../lib/layout'
 import type { Connection, ExecutionLogEntry, ExecutionLogResponse, ExecutionStatus, Rule } from '../api/types'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Button } from '../components/ui/Button'
@@ -118,6 +120,9 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
   const items = executions.data?.items ?? []
   const total = executions.data?.total ?? 0
   const selectedEntry = items.find((item) => item.id === filters.executionId) ?? null
+  const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
+    SIDE_PANEL_LAYOUTS.executions.minWidth,
+  )
   const filteredRule = filters.ruleId !== null ? rulesById.get(filters.ruleId) : undefined
 
   function updateParams(changes: Record<string, string | null>, resetPage: boolean) {
@@ -229,7 +234,10 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
         columns={columns}
         rows={items}
         rowKey={(entry) => entry.id}
-        onRowClick={(entry) => updateParams({ execution: String(entry.id) }, false)}
+        onRowClick={(entry) => {
+          updateParams({ execution: String(entry.id) }, false)
+          revealPanel()
+        }}
         selectedKey={selectedEntry?.id ?? null}
         empty="Brak wykonań dla wybranych filtrów."
         compact
@@ -241,7 +249,7 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
   const hasNext = filters.page * EXECUTIONS_PAGE_SIZE < total
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1366px]:grid-cols-[minmax(0,1fr)_320px]">
+    <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${SIDE_PANEL_LAYOUTS.executions.gridClass}`}>
       <Card className="min-w-0">
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-full sm:w-40">
@@ -303,13 +311,14 @@ function ExecutionHistory({ connection }: { connection: Connection }) {
           </Button>
         </div>
       </Card>
-      <div className="min-[1366px]:sticky min-[1366px]:top-6 min-[1366px]:max-h-[calc(100vh-3rem)] min-[1366px]:overflow-y-auto">
+      <div className={SIDE_PANEL_LAYOUTS.executions.stickyClass}>
         {selectedEntry ? (
           <ExecutionDetails
             key={selectedEntry.id}
             entry={selectedEntry}
             rule={rulesById.get(selectedEntry.rule_id) ?? null}
             onClose={() => updateParams({ execution: null }, false)}
+            headingRef={panelHeadingRef}
           />
         ) : (
           <Card>

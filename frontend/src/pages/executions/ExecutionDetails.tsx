@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Link } from 'react-router-dom'
 import { getRuleHistory } from '../../api/rules'
 import type { Execution, ExecutionLogEntry, Rule } from '../../api/types'
@@ -37,9 +37,11 @@ interface ExecutionDetailsProps {
   /** Rule of the execution, for the threshold line; null when the rule list is unavailable. */
   rule: Rule | null
   onClose: () => void
+  /** Focused when the panel is brought into view. */
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
-export function ExecutionDetails({ entry, rule, onClose }: ExecutionDetailsProps) {
+export function ExecutionDetails({ entry, rule, onClose, headingRef }: ExecutionDetailsProps) {
   const isError = entry.status === 'error'
   const history = useResource<Execution[] | null>(
     (signal) =>
@@ -108,7 +110,9 @@ export function ExecutionDetails({ entry, rule, onClose }: ExecutionDetailsProps
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-xs text-zinc-400">Szczegóły wykonania · {formatTime(entry.execution_time)}</span>
-          <h2 className="text-[15px] font-semibold text-zinc-50">{entry.rule_name}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-zinc-50 focus:outline-none">
+            {entry.rule_name}
+          </h2>
           <span className="font-mono text-xs [overflow-wrap:anywhere] text-zinc-400">{executionHeadline(entry)}</span>
         </div>
         <Button size="sm" onClick={onClose} aria-label="Zamknij szczegóły wykonania">

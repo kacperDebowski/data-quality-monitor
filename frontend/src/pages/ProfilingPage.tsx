@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getSourceSchema } from '../api/connections'
+import { usePanelReveal } from '../hooks/useMediaQuery'
+import { SIDE_PANEL_LAYOUTS } from '../lib/layout'
 import { getProfiling, requestProfiling, type ProfilingQuery } from '../api/profiling'
 import type { Connection, ProfilingResult } from '../api/types'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -92,6 +94,9 @@ function SourceProfiling({ connection }: { connection: Connection }) {
   const table = searchParams.get('table') || tables[0]?.qualified_name || ''
   const column = searchParams.get('column') ?? ALL_COLUMNS
   const selectedColumn = searchParams.get('selected')
+  const { headingRef: panelHeadingRef, requestReveal: revealPanel } = usePanelReveal(
+    SIDE_PANEL_LAYOUTS.profiling.minWidth,
+  )
   const tableSchema = tables.find((item) => item.qualified_name === table)
 
   const results = useResource<ProfilingResult[] | null>(
@@ -253,7 +258,10 @@ function SourceProfiling({ connection }: { connection: Connection }) {
         columns={columns}
         rows={results.data}
         rowKey={(result) => result.target_column}
-        onRowClick={(result) => updateParams({ selected: result.target_column })}
+        onRowClick={(result) => {
+          updateParams({ selected: result.target_column })
+          revealPanel()
+        }}
         selectedKey={selectedResult?.target_column ?? null}
         compact
       />
@@ -311,11 +319,11 @@ function SourceProfiling({ connection }: { connection: Connection }) {
           {queuedTask ? `Profilowanie w kolejce, task ${shortTaskId(queuedTask)}.` : announcement}
         </p>
       </Card>
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1366px]:grid-cols-[minmax(0,1fr)_300px]">
+      <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${SIDE_PANEL_LAYOUTS.profiling.gridClass}`}>
         <Card className="min-w-0">{resultsContent}</Card>
-        <div className="min-[1366px]:sticky min-[1366px]:top-6">
+        <div className={SIDE_PANEL_LAYOUTS.profiling.stickyClass}>
           {selectedResult ? (
-            <DistributionPanel result={selectedResult} />
+            <DistributionPanel result={selectedResult} headingRef={panelHeadingRef} />
           ) : (
             <Card>
               <EmptyState

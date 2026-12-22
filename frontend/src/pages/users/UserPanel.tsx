@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type Ref } from 'react'
 import { createUser, updateUser } from '../../api/users'
 import type { Role, User } from '../../api/types'
+import { SIDE_PANEL_LAYOUTS } from '../../lib/layout'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { InlineAlert } from '../../components/ui/InlineAlert'
@@ -25,13 +26,21 @@ interface UserPanelProps {
   onCreated: (user: User) => void
   onPasswordChanged: (user: User) => void
   onCancelPassword: () => void
+  /** Heading of the password form, focused when the panel is brought into view. */
+  passwordHeadingRef?: Ref<HTMLHeadingElement>
 }
 
-export function UserPanel({ passwordUser, onCreated, onPasswordChanged, onCancelPassword }: UserPanelProps) {
+export function UserPanel({
+  passwordUser,
+  onCreated,
+  onPasswordChanged,
+  onCancelPassword,
+  passwordHeadingRef,
+}: UserPanelProps) {
   return (
-    <div className="min-[1440px]:sticky min-[1440px]:top-6">
+    <div className={SIDE_PANEL_LAYOUTS.users.stickyClass}>
       {passwordUser ? (
-        <Card title="Zmiana hasła">
+        <Card title="Zmiana hasła" titleRef={passwordHeadingRef}>
           <PasswordForm key={passwordUser.id} user={passwordUser} onChanged={onPasswordChanged} onCancel={onCancelPassword} />
         </Card>
       ) : (
