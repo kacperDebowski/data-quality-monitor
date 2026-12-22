@@ -226,16 +226,23 @@ def queue_deliveries(db, notifications: list[models.Notification]) -> None:
         logger.exception("Failed to read webhook deliveries")
         return
     for delivery_id in delivery_ids:
-        try:
-            deliver_notification.delay(delivery_id)
-        except Exception:
-            logger.exception("Failed to queue webhook delivery %s", delivery_id)
-            # Marked FAILED instead of staying PENDING forever, so a steward can retry it.
-            delivery = db.get(models.NotificationDelivery, delivery_id)
-            if delivery is not None:
-                delivery.status = models.DeliveryStatus.FAILED
-                delivery.error_message = QUEUE_FAILED_MESSAGE
-                db.commit()
+        queue_delivery(db, delivery_id)
+
+
+def queue_delivery(db, delivery_id: int) -> bool:
+    """Queues one committed delivery; False when the broker refused it."""
+    try:
+        deliver_notification.delay(delivery_id)
+        return True
+    except Exception:
+        logger.exception("Failed to queue webhook delivery %s", delivery_id)
+    # Marked FAILED instead of staying PENDING forever, so a steward can retry it.
+    delivery = db.get(models.NotificationDelivery, delivery_id)
+    if delivery is not None:
+        delivery.status = models.DeliveryStatus.FAILED
+        delivery.error_message = QUEUE_FAILED_MESSAGE
+        db.commit()
+    return False
 
 
 def finish_delivery(delivery: models.NotificationDelivery, status, message: str | None) -> None:

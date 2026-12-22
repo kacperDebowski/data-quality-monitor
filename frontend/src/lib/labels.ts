@@ -1,4 +1,4 @@
-import type { CheckType, Dimension, NotificationKind } from '../api/types'
+import type { CheckType, DeliveryStatus, Dimension, NotificationKind } from '../api/types'
 
 /** Technical code shown in monospace, e.g. "null_check" -> "NULL_CHECK". */
 export function codeLabel(value: string): string {
@@ -32,6 +32,12 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
   statistical_outlier: 'Odchylenie statystyczne',
   rule_failed: 'Reguła nie przeszła',
   dqs_below_threshold: 'DQS poniżej progu',
+}
+
+export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
+  sent: 'Dostarczono',
+  pending: 'W kolejce',
+  failed: 'Nie udało się dostarczyć',
 }
 
 const ANOMALY_CATEGORY_LABELS: Record<string, string> = {

@@ -94,16 +94,31 @@ def is_query_error(error: Exception) -> bool:
     return code[:2] not in SOURCE_FAILURE_CLASSES
 
 
-def translate_server_error(code: str, server_message: str) -> str:
+def error_reason(code: str, server_message: str) -> str:
+    """Polish reason without the prefix and the final period, e.g. for nesting in a sentence."""
     template = SQLSTATE_MESSAGES.get(code)
     if template is None:
-        if code.startswith("08"):
-            return f"{CONNECTION_ERROR_PREFIX}: połączenie zostało przerwane (SQLSTATE {code})."
-        return f"{SOURCE_ERROR_PREFIX} (SQLSTATE {code})."
+        return f"{SOURCE_ERROR_PREFIX.lower()} (SQLSTATE {code})"
     found = QUOTED_NAME.search(server_message)
     name = f"„{found.group(1)}”" if found else ""
     description = " ".join(template.format(name=name).split())
-    return f"{SOURCE_ERROR_PREFIX}: {description} (SQLSTATE {code})."
+    return f"{description} (SQLSTATE {code})"
+
+
+def translate_server_error(code: str, server_message: str) -> str:
+    if code not in SQLSTATE_MESSAGES:
+        if code.startswith("08"):
+            return f"{CONNECTION_ERROR_PREFIX}: połączenie zostało przerwane (SQLSTATE {code})."
+        return f"{SOURCE_ERROR_PREFIX} (SQLSTATE {code})."
+    return f"{SOURCE_ERROR_PREFIX}: {error_reason(code, server_message)}."
+
+
+def query_error_reason(error: Exception) -> str:
+    """Reason of a query error rejected by the server; the raw server text goes only to the log."""
+    fields = server_error_fields(error) or {}
+    code = str(fields.get("C", ""))
+    logger.warning("Source database error %s: %s", code, fields.get("M"))
+    return error_reason(code, str(fields.get("M", "")))
 
 
 def describe_error(error: Exception) -> str:

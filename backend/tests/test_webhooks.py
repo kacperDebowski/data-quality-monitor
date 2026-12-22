@@ -68,6 +68,8 @@ def test_malformed_addresses_are_rejected(fake_dns, url, message):
         "240.0.0.1",
         "224.0.0.1",
         "::ffff:127.0.0.1",
+        "64:ff9b::a00:5",
+        "64:ff9b::7f00:1",
     ],
     ids=[
         "loopback",
@@ -83,6 +85,8 @@ def test_malformed_addresses_are_rejected(fake_dns, url, message):
         "reserved",
         "multicast",
         "v4-mapped-loopback",
+        "nat64-private",
+        "nat64-loopback",
     ],
 )
 def test_local_private_and_reserved_targets_are_rejected(fake_dns, address):
@@ -200,3 +204,24 @@ def test_connection_uses_the_checked_address_with_the_original_host(webhook_rece
     assert webhook_receiver.requests[0]["headers"]["Host"] == (
         f"hooks.internal.test:{webhook_receiver.port}"
     )
+
+
+def test_next_checked_address_is_tried_when_the_first_refuses(webhook_receiver, fake_dns):
+    # Nothing listens on ::1 at the receiver's port; the receiver itself listens on 127.0.0.1.
+    fake_dns["hooks.internal.test"] = ["::1", "127.0.0.1"]
+
+    result = post(webhook_receiver, url=f"http://hooks.internal.test:{webhook_receiver.port}/a")
+
+    assert result.ok
+    assert len(webhook_receiver.requests) == 1
+
+
+def test_all_unreachable_addresses_give_a_retryable_result(webhook_receiver, fake_dns):
+    fake_dns["hooks.internal.test"] = ["::1", "127.0.0.1"]
+    url = f"http://hooks.internal.test:{webhook_receiver.port}/a"
+    webhook_receiver.close()
+
+    result = send_webhook(url, SECRET, b"{}", {}, True)
+
+    assert (result.ok, result.retryable) == (False, True)
+    assert result.message == "Nie można połączyć się z odbiorcą."

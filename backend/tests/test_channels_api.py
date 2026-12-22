@@ -3,6 +3,7 @@ import json
 import pytest
 from sqlalchemy import event
 
+import celery_worker
 import models
 import routers.notifications
 from crypto import decrypt_text, encrypt_text
@@ -327,7 +328,7 @@ def add_delivery(session_factory, connection_id, channel_id, status, **fields):
 @pytest.fixture
 def queued(monkeypatch):
     ids = []
-    monkeypatch.setattr(routers.notifications.deliver_notification, "delay", ids.append)
+    monkeypatch.setattr(celery_worker.deliver_notification, "delay", ids.append)
     return ids
 
 
@@ -441,6 +442,36 @@ def test_failed_delivery_can_be_retried(
     body = response.json()
     assert (body["status"], body["attempts"], body["error_message"]) == ("pending", 0, None)
     assert body["channel_label"] == "https://hooks.example.com"
+    assert queued == [delivery_id]
+
+
+def test_retry_reports_unavailable_queue_and_can_be_repeated(
+    client, connection_id, public_dns, session_factory, monkeypatch
+):
+    channel_id = create_channel(client, connection_id).json()["id"]
+    _, delivery_id = add_delivery(
+        session_factory, connection_id, channel_id, models.DeliveryStatus.FAILED, attempts=3
+    )
+
+    def broker_down(delivery_id):
+        raise ConnectionError("broker unavailable")
+
+    monkeypatch.setattr(celery_worker.deliver_notification, "delay", broker_down)
+    response = client.post(f"/deliveries/{delivery_id}/retry")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == routers.notifications.QUEUE_UNAVAILABLE_MESSAGE
+    with session_factory() as db:
+        delivery = db.get(models.NotificationDelivery, delivery_id)
+        assert delivery.status == models.DeliveryStatus.FAILED
+        assert delivery.error_message == celery_worker.QUEUE_FAILED_MESSAGE
+
+    queued = []
+    monkeypatch.setattr(celery_worker.deliver_notification, "delay", queued.append)
+    response = client.post(f"/deliveries/{delivery_id}/retry")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "pending"
     assert queued == [delivery_id]
 
 

@@ -55,3 +55,9 @@ export function formatDayMonth(value: DateInput): string {
   const date = toDate(value)
   return date ? dayMonthFormat.format(date) : EMPTY_VALUE
 }
+
+/** "ostatnia próba 14.12.2026, 14:02" for a delivery; without an attempt yet "bez prób". */
+export function formatLastAttempt(value: DateInput): string {
+  const date = toDate(value)
+  return date ? `ostatnia próba ${dateTimeFormat.format(date)}` : 'bez prób'
+}

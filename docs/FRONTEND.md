@@ -1,6 +1,6 @@
 # Frontend: specyfikacja implementacji
 
-Dokument opisuje, co i w jakiej kolejności ma zostać zaimplementowane we `frontend/`, żeby aplikacja odpowiadała makietom z `docs/mockups/` i faktycznemu API z gałęzi `feature/model-api`. Jest źródłem prawdy dla kroków F0 do F11 oraz B1 i B2. Decyzje architektoniczne: ADR-040 i ADR-041 w `docs/DECISIONS.md`. Kontrakt backendu: `docs/MODEL_API.md` (ADR-021 do ADR-026) oraz kod routerów i schematów.
+Dokument opisuje, co i w jakiej kolejności ma zostać zaimplementowane we `frontend/`, żeby aplikacja odpowiadała makietom z `docs/mockups/` i faktycznemu API z gałęzi `feature/model-api`. Jest źródłem prawdy dla kroków F0 do F12 oraz B1 do B3 (B3 opisuje `docs/MODEL_API.md`, sekcja 4.3). Decyzje architektoniczne: ADR-040 i ADR-041 w `docs/DECISIONS.md`. Kontrakt backendu: `docs/MODEL_API.md` (ADR-021 do ADR-026) oraz kod routerów i schematów.
 
 ## 1. Zasady pracy
 
@@ -67,6 +67,10 @@ Zgodnie z zasadą „najpierw model danych i API, potem implementacja” poniżs
 
 **Dokumentacja.** Opis endpointu w `docs/MODEL_API.md` oraz ADR-041.
 
+### B3. Webhook (dostarczanie powiadomień)
+
+Kanały webhook, dostawy, ponowienia i pole `deliveries` w `GET /notifications/` (ADR-046, ADR-048, krok 13 w `docs/MODEL_API.md`, sekcja 4.3). Z tych endpointów korzysta krok F12.
+
 ## 5. Kontrakt API (zweryfikowany z kodem `feature/model-api`)
 
 ### 5.1 Konwencje
@@ -83,7 +87,8 @@ Zgodnie z zasadą „najpierw model danych i API, potem implementacja” poniżs
 
 - Każdy zalogowany użytkownik: odczyt połączeń, reguł, historii, dashboardu i powiadomień.
 - `admin` i `steward`: tworzenie, edycja, usuwanie i uruchamianie reguł; `POST /connections/{id}/test`; `GET /connections/{id}/schema`; profilowanie (zlecanie i odczyt); `POST /notifications/{id}/ack`.
-- Tylko `admin`: `POST`, `PATCH`, `DELETE /connections`; `/users/`.
+- `admin` i `steward`: także `POST /deliveries/{id}/retry` (ponowienie nieudanej dostawy webhookiem).
+- Tylko `admin`: `POST`, `PATCH`, `DELETE /connections`; `/users/`; kanały webhook (`/connections/{id}/channels`, `/channels/{id}`, wiadomość testowa).
 - Interfejs ukrywa niedostępne akcje, ale nie zastępuje autoryzacji backendu. Błąd 403 jest zawsze obsługiwany.
 
 ### 5.3 Endpointy
@@ -114,8 +119,14 @@ Zgodnie z zasadą „najpierw model danych i API, potem implementacja” poniżs
 | `GET /connections/{id}/executions` | zalogowany | `status`, `rule_id`, `from`, `to`, `limit` (1 do 500, domyślnie 50), `offset` | `{total, items: [wykonanie + rule_name, rule_type, check_type, dimension, target_table, target_column]}` |
 | `POST /connections/{id}/profiling` | steward, admin | `{table (np. "public.customers"), column?}` | `{status, task_id, target_table, target_column}`; 422 przy literówce, 502 przy niedostępnym źródle |
 | `GET /connections/{id}/profiling` | steward, admin | `table`, `column` | najnowszy wynik dla każdej kolumny (patrz 5.5) |
-| `GET /notifications/` | zalogowany | `database_id`, `unread` (`true` niepotwierdzone, `false` potwierdzone), `limit` (1 do 500, domyślnie 50), `offset` | lista od najnowszych |
+| `GET /notifications/` | zalogowany | `database_id`, `unread` (`true` niepotwierdzone, `false` potwierdzone), `limit` (1 do 500, domyślnie 50), `offset` | lista od najnowszych; każde powiadomienie ma `deliveries: [{id, channel_id, channel_label, status (pending, sent, failed), attempts, last_attempt_at, error_message}]` (pusta lista bez kanałów) |
 | `POST /notifications/{id}/ack` | steward, admin | | powiadomienie z `acknowledged_at` |
+| `POST /deliveries/{id}/retry` | steward, admin | | dostawa (`status: pending`, `attempts: 0`); 409, gdy status nie jest `failed`; 503 z komunikatem po polsku, gdy kolejka jest niedostępna (dostawa pozostaje `failed`) |
+| `GET /connections/{id}/channels` | admin | | `[{id, database_id, channel_type (webhook), url_label (schemat i host), kinds, is_active, created_at}]`; pełny adres i sekret nigdy nie są zwracane |
+| `POST /connections/{id}/channels` | admin | `{url, secret (16 do 256 znaków), kinds (co najmniej jeden), is_active?}` | kanał; 422 dla adresu lokalnego lub prywatnego (ochrona SSRF) |
+| `PATCH /channels/{id}` | admin | `{url?, secret?, kinds?, is_active?}`; pominięty lub pusty `secret` zachowuje obecny | kanał |
+| `DELETE /channels/{id}` | admin | | `{status, message}`; usuwa też historię dostaw kanału |
+| `POST /channels/{id}/test` | admin | | `{channel_id, ok, message, status_code, duration_ms}` (nieudana wysyłka to `ok: false`, nie błąd HTTP) |
 
 ### 5.4 Tworzenie reguły (`POST /rules/`)
 
@@ -143,11 +154,12 @@ Z-score jest liczony względem co najwyżej 20 poprzednich wykonań reguły (bez
 ```
 main.tsx, App.tsx              router i dostawcy kontekstu
 api/                           client.ts, types.ts, auth.ts, connections.ts, rules.ts,
-                               dashboard.ts, profiling.ts, notifications.ts, users.ts
+                               dashboard.ts, profiling.ts, notifications.ts, channels.ts, users.ts
 auth/                          tokenStorage.ts, AuthContext.tsx, RequireAuth.tsx, RequireRole.tsx
 context/                       ConnectionContext.tsx
 hooks/                         useResource.ts, usePolling.ts, useUnreadCount.ts
-lib/                           format.ts, dates.ts, plural.ts, stats.ts, labels.ts, errors.ts (+ *.test.ts)
+lib/                           format.ts, dates.ts, plural.ts, stats.ts, labels.ts, errors.ts, channels.ts,
+                               layout.ts, notifications.ts i pozostałe pomocniki ekranów (+ *.test.ts)
 components/layout/             AppShell.tsx, Sidebar.tsx, PageHeader.tsx
 components/ui/                 Card, Button, Input, Select, SegmentedControl, ProgressBar,
                                StatusBadge, Tag, DataTable, EmptyState, ErrorState, Skeleton,
@@ -291,7 +303,9 @@ Dane: `GET /notifications/?database_id=&limit=100`, lista reguł do nazw.
 - Przełącznik „Wszystkie” i „Nieprzeczytane (3)” (licznik z listy). Opcjonalny filtr `rule_id` z adresu.
 - Karta powiadomienia: znacznik rodzaju (`statistical_outlier` to „Odchylenie statystyczne” w `sky-400`; `rule_failed` to „Reguła nie przeszła” w pomarańczowym; `dqs_below_threshold` to „DQS poniżej progu” w różowym) i kod mono, czas, `message` z API, link (`statistical_outlier` to „Wykonanie” → `/executions?rule_id=`; `rule_failed` to „Reguła” → `/rules?highlight=`; `dqs_below_threshold` to „Dashboard” → `/dashboard`), przycisk „Potwierdź” (`steward`, `admin`) albo „Potwierdzono <czas>”. Nieprzeczytane mają jaśniejsze obramowanie (`border-zinc-600`), przeczytane są przygaszone. Powiadomienie bez `rule_id` nie ma linku do reguły.
 - „Potwierdź”: `POST .../ack`, aktualizacja karty z odpowiedzi, odświeżenie odznaki w menu.
-- Informacja pod listą: „Potwierdzanie: rola STEWARD lub ADMIN. Powiadomienia powstają przy zmianie stanu (pierwszy FAILED po SUCCESS, pierwszy spadek DQS poniżej progu), więc kolejne wykonania z tym samym wynikiem nie tworzą nowych.”
+- Dostarczanie (F12): karta powiadomienia z niepustym `deliveries` ma sekcję „Dostarczanie” z wierszem na każdą dostawę: stan słowem („Dostarczono”, „W kolejce”, „Nie udało się dostarczyć”) z symbolem (✓, …, !) i kolorem jako uzupełnieniem, „Webhook · <`channel_label`>”, liczba prób i czas ostatniej próby („3 próby · ostatnia próba 22.12.2026, 10:15”), przy porażce `error_message`. Powiadomienie bez dostaw nie ma tej sekcji. Przy dostawie `failed` role `steward` i `admin` widzą przycisk „Ponów”: `POST /deliveries/{id}/retry`, karta od razu pokazuje odpowiedź („W kolejce”), a błąd (409, 503) jest wyświetlany w karcie z komunikatem z API. Po ponowieniu lista jest pobierana co 3 s (`usePolling`), aż żadna dostawa nie będzie `pending`; limit 120 s (trzy próby z przerwami 10 s i 60 s) kończy się komunikatem o workerze Celery. Odpytywanie rusza tylko po działaniu użytkownika, nie przy wejściu na ekran.
+- Panel „Kanały dostarczania” (tylko `admin`; pozostałe role nie widzą przycisku ani panelu i nie pobierają kanałów): panel boczny obok listy od 1440 px, poniżej pod listą (`SIDE_PANEL_LAYOUTS.notifications`). Przycisk w nagłówku „Kanały dostarczania · 2 webhooki” przewija panel do widoku i przenosi fokus na jego nagłówek (obok listy tylko fokus), zgodnie z ADR-042. Lista kanałów: „Webhook”, `url_label` (mono), stan „Aktywny” albo „Wyłączony”, rodzaje zdarzeń; akcje „Edytuj”, „Wyślij wiadomość testową” (wynik w `InlineAlert` z czasem) i „Usuń” (`ConfirmDialog`, błąd API zostaje w dialogu). Formularz: adres, sekret (pole hasła), rodzaje zdarzeń (nowy kanał domyślnie bez odchyleń statystycznych), „Aktywny”. API nie zwraca pełnego adresu ani sekretu, więc przy edycji oba pola są puste i puste oznacza „bez zmian”; wysyłane są tylko zmienione pola. Sekret i pełny adres istnieją tylko w stanie formularza (nie trafiają do adresu strony, `sessionStorage` ani logów). Otwarcie formularza przenosi fokus na jego nagłówek, zamknięcie na nagłówek panelu.
+- Informacja pod listą: „Potwierdzanie: rola STEWARD lub ADMIN. Powiadomienia powstają przy zmianie stanu (pierwszy FAILED po SUCCESS, pierwszy spadek DQS poniżej progu), więc kolejne wykonania z tym samym wynikiem nie tworzą nowych. Ponawianie nieudanych dostaw webhookiem: rola STEWARD lub ADMIN; kanały dostarczania ustawia ADMIN.”
 
 ### 8.9 Użytkownicy (`/users`, bez makiety; `admin`)
 
@@ -380,6 +394,11 @@ Zakres w sekcji 4. Kryteria jak w B1. Frontend nie jest zmieniany.
 - Dokumentacja: sekcja frontendu w `README`, sprawdzenie, czy opis struktury `/frontend/src` w `CLAUDE.md` odpowiada stanowi faktycznemu, zrzuty ekranu do pracy w `docs/screenshots/`, uzupełnienie `docs/DECISIONS.md` o odstępstwa od ADR-040.
 - **Akceptacja:** przejście wszystkich ekranów dla trzech ról; wygląd zgodny z makietami przy 1440 px; lista otwartych decyzji w sekcji 11 zaktualizowana.
 
+### F12. Dostarczanie powiadomień webhookiem
+
+- `api/channels.ts`, `retryDelivery` w `api/notifications.ts`, typy dostaw i kanałów; sekcja „Dostarczanie” na karcie powiadomienia (`DeliveryList`), panel `ChannelsPanel` z `ChannelForm` na ekranie powiadomień (8.8); funkcje czyste z testami: ładunki żądań kanału (`lib/channels.ts`), etykiety i podsumowanie dostaw (`lib/notifications.ts`, `lib/labels.ts`), liczba kanałów (`pluralPl`), czas ostatniej próby (`formatLastAttempt` w `lib/dates.ts`).
+- **Akceptacja:** stan dostawy czytelny bez koloru; „Ponów” tylko dla `steward` i `admin` przy dostawie `failed`; po ponowieniu odpytywanie kończy się, gdy nic nie jest w kolejce; 503 z ponowienia wyświetlony w karcie; panel kanałów i jego dane tylko dla `admin`; sekret nigdy nie jest pokazywany ani zapisywany poza formularzem; puste pola adresu i sekretu przy edycji nie zmieniają kanału; wiadomość testowa i usuwanie z komunikatami po polsku; układ od 1024 px.
+
 ## 10. Sposób pracy z Claude Code
 
 Prompt do wklejenia (podstawić numer kroku):
@@ -399,7 +418,7 @@ Po commicie użytkownik pisze „sprawdź krok F{N}”. Przegląd obejmuje: zgod
 1. **Dane osobowe w wynikach profilowania.** Pola `min_value`, `max_value` i `value_distribution` zawierają surowe wartości z bazy źródłowej (w makiecie np. numery PESEL). Frontend wyświetla je tak, jak zwraca API. Wartości nie są maskowane, a dostęp mają role `steward` i `admin`; uzasadnienie i kierunek rozwoju (maskowanie per kolumna) opisuje ADR-045.
 2. **Brak statusu zadania profilowania** (ADR-038): zlecenie bez widocznego błędu workera kończy się wyłącznie limitem czasu po stronie interfejsu.
 3. **Token bez odświeżania** (60 minut, ADR-037): po wygaśnięciu użytkownik loguje się ponownie, a niezapisany formularz jest tracony.
-4. **Kanał powiadomień poza aplikacją**, ostateczny zestaw ról i publiczny zbiór danych: otwarte decyzje z `docs/DECISIONS.md`, niezwiązane z tym dokumentem.
+4. **Kanał powiadomień poza aplikacją**, ostateczny zestaw ról i publiczny zbiór danych: decyzje zamknęły ADR-043 do ADR-046 (webhook w interfejsie w kroku F12), a lista otwartych decyzji w `docs/DECISIONS.md` jest pusta.
 5. **Filtry powiadomień po stronie klienta** (ADR-042): `GET /notifications/` nie przyjmuje `rule_id`, więc filtr reguły i przełącznik „Nieprzeczytane” działają na 100 najnowszych powiadomieniach źródła. Starsze powiadomienia reguły nie są widoczne; pełne rozwiązanie wymaga parametru `rule_id` w API.
 6. **Przekroczenia progu na agregatach trendu** (ADR-042): punkt alertu jest wyznaczany z ostatniej migawki i `dqs_min` przedziału, więc pierwszy punkt zakresu nie jest oznaczany, a powtórny spadek po przedziale zakończonym pod progiem nie jest wykrywany. Dokładne oznaczenie wymagałoby zwracania przez API momentów przekroczenia albo wszystkich migawek.
 7. **Przedziały trendu w UTC** (ADR-041): doby trendu 30 i 90 dni zaczynają się o północy UTC, czyli o 1:00 lub 2:00 czasu polskiego, a etykiety osi pokazują datę w strefie przeglądarki.

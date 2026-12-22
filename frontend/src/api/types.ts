@@ -11,6 +11,8 @@ export type Dimension = 'completeness' | 'uniqueness' | 'consistency' | 'format'
 export type ExecutionStatus = 'success' | 'failed' | 'error'
 export type ExecutionTrigger = 'manual' | 'scheduled'
 export type NotificationKind = 'dqs_below_threshold' | 'rule_failed' | 'statistical_outlier'
+export type DeliveryStatus = 'pending' | 'sent' | 'failed'
+export type NotificationChannelType = 'webhook'
 
 export interface StatusMessageResponse {
   status: string
@@ -302,4 +304,53 @@ export interface Notification {
   message: string
   created_at: ApiDateTime
   acknowledged_at: ApiDateTime | null
+  /** Webhook deliveries of the notification; empty when the source has no matching channel. */
+  deliveries: NotificationDelivery[]
+}
+
+export interface NotificationDelivery {
+  id: number
+  channel_id: number
+  /** Scheme and host of the receiver, without the path and the secret. */
+  channel_label: string
+  status: DeliveryStatus
+  attempts: number
+  last_attempt_at: ApiDateTime | null
+  error_message: string | null
+}
+
+// --- Notification channels (admin only) ---
+
+export interface NotificationChannel {
+  id: number
+  database_id: number
+  channel_type: NotificationChannelType
+  /** The API never returns the full address or the secret. */
+  url_label: string
+  kinds: NotificationKind[]
+  is_active: boolean
+  created_at: ApiDateTime
+}
+
+export interface NotificationChannelCreate {
+  url: string
+  secret: string
+  kinds: NotificationKind[]
+  is_active: boolean
+}
+
+/** Omitted fields stay unchanged; an omitted secret keeps the current one. */
+export interface NotificationChannelUpdate {
+  url?: string
+  secret?: string
+  kinds?: NotificationKind[]
+  is_active?: boolean
+}
+
+export interface ChannelTestResult {
+  channel_id: number
+  ok: boolean
+  message: string
+  status_code: number | null
+  duration_ms: number | null
 }

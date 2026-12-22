@@ -4,11 +4,15 @@ from sqlalchemy.orm import Session
 
 import models
 import schemas
-from celery_worker import deliver_notification
+from celery_worker import queue_delivery
 from database import get_db
 from dependencies import get_current_user, rule_editors
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
+
+QUEUE_UNAVAILABLE_MESSAGE = (
+    "Nie udało się zakolejkować wysyłki. Dostawa pozostaje nieudana; spróbuj ponownie za chwilę."
+)
 
 
 def delivery_response(
@@ -129,5 +133,6 @@ def retry_delivery(delivery_id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(delivery)
     # Queued after the commit, so the task sees the PENDING status (ADR-035 pattern).
-    deliver_notification.delay(delivery.id)
+    if not queue_delivery(db, delivery.id):
+        raise HTTPException(status_code=503, detail=QUEUE_UNAVAILABLE_MESSAGE)
     return delivery_response(delivery, schemas.channel_label(delivery.channel))

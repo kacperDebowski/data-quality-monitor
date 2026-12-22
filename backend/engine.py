@@ -12,12 +12,18 @@ from dataclasses import dataclass
 
 from sqlalchemy import Text, column, exists, func, not_, or_, select, table, text
 from sqlalchemy.engine import Connection
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, StatementError
 from sqlalchemy.sql import ColumnElement, Executable, TableClause
 
 from introspection import TableName, verify_rule_identifiers
 from models import CheckType, ExecutionStatus, RuleType, ValidationRule
-from source_db import UserFacingError, describe_error, is_query_error, source_session, sqlstate
+from source_db import (
+    UserFacingError,
+    is_query_error,
+    query_error_reason,
+    source_session,
+    sqlstate,
+)
 
 
 class RuleExecutionError(UserFacingError):
@@ -130,16 +136,35 @@ class ForeignKeyStrategy(CheckStrategy):
         return select(func.count()).select_from(target).where(value.is_not(None) & ~has_match)
 
 
+def bind_parameter_message(field_name: str) -> str:
+    return (
+        f"Zapytanie {field_name} zawiera dwukropek bezpośrednio przed nazwą (np. „:true”), "
+        "który jest traktowany jako parametr zapytania. Zapisz go jako „\\:” albo oddziel go "
+        "spacją od nazwy."
+    )
+
+
+def scalar_count(connection: Connection, query: Executable, field_name: str) -> int:
+    try:
+        value = connection.execute(query).scalar()
+    except DBAPIError:
+        raise
+    except StatementError:
+        # text() reads ":name" as a bind parameter, so the query fails before reaching the server.
+        raise RuleExecutionError(bind_parameter_message(field_name)) from None
+    return to_count(value, field_name)
+
+
 class CustomSqlStrategy(CheckStrategy):
     def anomaly_query(self, rule: ValidationRule) -> Executable:
         return text(rule.custom_sql)
 
     def count_anomalies(self, connection: Connection, rule: ValidationRule) -> int:
-        return to_count(connection.execute(self.anomaly_query(rule)).scalar(), "custom_sql")
+        return scalar_count(connection, self.anomaly_query(rule), "custom_sql")
 
     def count_rows(self, connection: Connection, rule: ValidationRule) -> int:
         if rule.total_sql:
-            return to_count(connection.execute(text(rule.total_sql)).scalar(), "total_sql")
+            return scalar_count(connection, text(rule.total_sql), "total_sql")
         return super().count_rows(connection, rule)
 
 
@@ -239,11 +264,13 @@ def validate_read_query(connection: Connection, sql: str, field_name: str) -> No
         if sqlstate(error) == "0A000":
             reason = (
                 "zapytanie może tylko odczytywać dane i nie może zawierać instrukcji "
-                "zmieniających dane w klauzuli WITH (SQLSTATE 0A000)."
+                "zmieniających dane w klauzuli WITH (SQLSTATE 0A000)"
             )
         else:
-            reason = describe_error(error).removeprefix("Błąd bazy źródłowej: ")
-        raise RuleDefinitionError(f"Zapytanie {field_name} jest nieprawidłowe: {reason}") from None
+            reason = query_error_reason(error)
+        raise RuleDefinitionError(f"Zapytanie {field_name} jest nieprawidłowe: {reason}.") from None
+    except StatementError:
+        raise RuleDefinitionError(bind_parameter_message(field_name)) from None
 
 
 def validate_rule_definition(connection: Connection, rule) -> None:

@@ -1,5 +1,8 @@
-import type { Notification } from '../api/types'
+import type { DeliveryStatus, Notification, NotificationDelivery } from '../api/types'
+import { formatLastAttempt } from './dates'
 import { formatInt } from './format'
+import { DELIVERY_STATUS_LABELS } from './labels'
+import { pluralPl } from './plural'
 
 // Pure helpers of the notifications screen and the unread badge (docs/FRONTEND.md 6.4, 8.8).
 
@@ -59,6 +62,54 @@ export function notificationLink(notification: Notification): NotificationLink |
   }
 }
 
-export function replaceNotification(items: Notification[], updated: Notification): Notification[] {
-  return items.map((item) => (item.id === updated.id ? updated : item))
+/**
+ * Marks the acknowledged notifications; only `acknowledged_at` is taken from the acknowledgement, so
+ * deliveries refreshed by polling are not replaced with the older copy.
+ */
+export function withAcknowledgements(items: Notification[], acknowledged: Notification[]): Notification[] {
+  const times = new Map(acknowledged.map((item) => [item.id, item.acknowledged_at]))
+  return items.map((item) =>
+    item.acknowledged_at === null && times.get(item.id) ? { ...item, acknowledged_at: times.get(item.id) ?? null } : item,
+  )
+}
+
+// --- Webhook deliveries (ADR-046) ---
+
+/** Delivery states refresh every 3 s after a retry, for at most 120 s: three attempts with 10 s and
+ * 60 s pauses and 5 s timeouts take about 85 s. */
+export const DELIVERY_POLL_INTERVAL_MS = 3_000
+export const DELIVERY_POLL_TIMEOUT_MS = 120_000
+
+export function deliveryStatusLabel(status: DeliveryStatus): string {
+  return DELIVERY_STATUS_LABELS[status]
+}
+
+/** "3 próby · ostatnia próba 22.12.2026, 10:15"; a queued delivery without an attempt says so. */
+export function deliverySummary(delivery: NotificationDelivery): string {
+  if (delivery.attempts === 0) {
+    return 'oczekuje na pierwszą próbę'
+  }
+  return `${pluralPl(delivery.attempts, 'próba', 'próby', 'prób')} · ${formatLastAttempt(delivery.last_attempt_at)}`
+}
+
+/** Only a failed delivery can be retried (409 otherwise). */
+export function canRetryDelivery(delivery: NotificationDelivery): boolean {
+  return delivery.status === 'failed'
+}
+
+export function hasPendingDeliveries(items: Notification[]): boolean {
+  return items.some((item) => item.deliveries.some((delivery) => delivery.status === 'pending'))
+}
+
+/** Puts deliveries returned by the API (e.g. by a retry) into their notifications. */
+export function withDeliveries(items: Notification[], updated: NotificationDelivery[]): Notification[] {
+  if (updated.length === 0) {
+    return items
+  }
+  const byId = new Map(updated.map((delivery) => [delivery.id, delivery]))
+  return items.map((item) =>
+    item.deliveries.some((delivery) => byId.has(delivery.id))
+      ? { ...item, deliveries: item.deliveries.map((delivery) => byId.get(delivery.id) ?? delivery) }
+      : item,
+  )
 }

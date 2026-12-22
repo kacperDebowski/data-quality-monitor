@@ -375,6 +375,51 @@ def test_read_queries_are_accepted(client, database_id, sql):
     assert create_rule(client, database_id, **custom_sql_payload(custom_sql=sql)).status_code == 200
 
 
+def test_untranslated_sqlstate_is_not_prefixed_twice(client, database_id):
+    # 42804 (datatype_mismatch) has no Polish text of its own in SQLSTATE_MESSAGES.
+    sql = "SELECT COUNT(*) FROM dq_source.customers WHERE age"
+
+    response = create_rule(client, database_id, **custom_sql_payload(custom_sql=sql))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Zapytanie custom_sql jest nieprawidłowe: błąd bazy źródłowej (SQLSTATE 42804)."
+    )
+
+
+BIND_PARAMETER_MESSAGE = (
+    "Zapytanie custom_sql zawiera dwukropek bezpośrednio przed nazwą (np. „:true”), który jest "
+    "traktowany jako parametr zapytania. Zapisz go jako „\\:” albo oddziel go spacją od nazwy."
+)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT COUNT(*) FROM dq_source.customers WHERE email = ' :b'",
+        """SELECT COUNT(*) FROM dq_source.customers WHERE '{"a":true}'::jsonb ? 'a'""",
+    ],
+    ids=["text", "jsonb"],
+)
+def test_colon_before_a_name_is_rejected_in_polish(client, database_id, sql):
+    response = create_rule(client, database_id, **custom_sql_payload(custom_sql=sql))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == BIND_PARAMETER_MESSAGE
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        """SELECT COUNT(*) FROM dq_source.customers WHERE '{"a": true}'::jsonb ? 'a'""",
+        """SELECT COUNT(*) FROM dq_source.customers WHERE '{"a"\\:true}'::jsonb ? 'a'""",
+    ],
+    ids=["space", "escaped"],
+)
+def test_separated_or_escaped_colon_is_accepted(client, database_id, sql):
+    assert create_rule(client, database_id, **custom_sql_payload(custom_sql=sql)).status_code == 200
+
+
 def test_custom_sql_validation_does_not_execute_the_query(client, database_id):
     started = time.perf_counter()
 

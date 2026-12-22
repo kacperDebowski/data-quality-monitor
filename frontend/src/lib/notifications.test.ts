@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import type { Notification } from '../api/types'
+import type { Notification, NotificationDelivery } from '../api/types'
+import { formatDateTime } from './dates'
 import {
+  canRetryDelivery,
   countUnread,
+  deliveryStatusLabel,
+  deliverySummary,
   filterNotifications,
+  hasPendingDeliveries,
   notificationLink,
   parseNotificationFilters,
-  replaceNotification,
   unreadLabel,
+  withAcknowledgements,
+  withDeliveries,
 } from './notifications'
 
 function notification(id: number, overrides: Partial<Notification> = {}): Notification {
@@ -18,6 +24,7 @@ function notification(id: number, overrides: Partial<Notification> = {}): Notifi
     message: 'Reguła nie przeszła.',
     created_at: '2026-12-14T13:02:00',
     acknowledged_at: null,
+    deliveries: [],
     ...overrides,
   }
 }
@@ -71,9 +78,73 @@ describe('notificationLink', () => {
   })
 })
 
-describe('replaceNotification', () => {
-  it('swaps in the acknowledged notification', () => {
-    const acknowledged = notification(2, { acknowledged_at: '2026-12-14T14:00:00' })
-    expect(replaceNotification([notification(1), notification(2)], acknowledged)).toEqual([notification(1), acknowledged])
+function delivery(id: number, overrides: Partial<NotificationDelivery> = {}): NotificationDelivery {
+  return {
+    id,
+    channel_id: 3,
+    channel_label: 'https://hooks.example.com',
+    status: 'failed',
+    attempts: 3,
+    last_attempt_at: '2026-12-22T10:15:00',
+    error_message: 'Odbiorca zwrócił kod HTTP 500.',
+    ...overrides,
+  }
+}
+
+describe('withAcknowledgements', () => {
+  it('takes only the acknowledgement time', () => {
+    const fresh = notification(2, { deliveries: [delivery(5, { status: 'sent' })] })
+    const acknowledged = notification(2, { acknowledged_at: '2026-12-14T14:00:00', deliveries: [delivery(5)] })
+
+    expect(withAcknowledgements([notification(1), fresh], [acknowledged])).toEqual([
+      notification(1),
+      { ...fresh, acknowledged_at: '2026-12-14T14:00:00' },
+    ])
+  })
+
+  it('keeps a notification acknowledged on the server', () => {
+    const server = notification(2, { acknowledged_at: '2026-12-14T13:30:00' })
+    const local = notification(2, { acknowledged_at: '2026-12-14T14:00:00' })
+    expect(withAcknowledgements([server], [local])).toEqual([server])
+  })
+})
+
+describe('deliveries', () => {
+  it('labels every status in words', () => {
+    expect(deliveryStatusLabel('sent')).toBe('Dostarczono')
+    expect(deliveryStatusLabel('pending')).toBe('W kolejce')
+    expect(deliveryStatusLabel('failed')).toBe('Nie udało się dostarczyć')
+  })
+
+  it('summarises attempts with the Polish plural and the last attempt time', () => {
+    const time = formatDateTime('2026-12-22T10:15:00')
+    expect(deliverySummary(delivery(1, { attempts: 1 }))).toBe(`1 próba · ostatnia próba ${time}`)
+    expect(deliverySummary(delivery(1, { attempts: 3 }))).toBe(`3 próby · ostatnia próba ${time}`)
+    expect(deliverySummary(delivery(1, { attempts: 5 }))).toBe(`5 prób · ostatnia próba ${time}`)
+    expect(deliverySummary(delivery(1, { status: 'pending', attempts: 0, last_attempt_at: null }))).toBe(
+      'oczekuje na pierwszą próbę',
+    )
+  })
+
+  it('allows retrying only a failed delivery', () => {
+    expect(canRetryDelivery(delivery(1))).toBe(true)
+    expect(canRetryDelivery(delivery(1, { status: 'pending' }))).toBe(false)
+    expect(canRetryDelivery(delivery(1, { status: 'sent' }))).toBe(false)
+  })
+
+  it('finds queued deliveries', () => {
+    expect(hasPendingDeliveries([notification(1), notification(2, { deliveries: [delivery(5)] })])).toBe(false)
+    expect(hasPendingDeliveries([notification(2, { deliveries: [delivery(5, { status: 'pending' })] })])).toBe(true)
+  })
+
+  it('puts updated deliveries into their notifications', () => {
+    const items = [notification(1, { deliveries: [delivery(4)] }), notification(2, { deliveries: [delivery(5), delivery(6)] })]
+    const retried = delivery(6, { status: 'pending', attempts: 0, error_message: null })
+
+    const result = withDeliveries(items, [retried])
+
+    expect(result[0]).toBe(items[0])
+    expect(result[1].deliveries).toEqual([delivery(5), retried])
+    expect(withDeliveries(items, [])).toBe(items)
   })
 })

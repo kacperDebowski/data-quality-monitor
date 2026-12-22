@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { Notification } from './types'
+import type { Notification, NotificationDelivery } from './types'
 
 export interface NotificationListParams {
   database_id?: number
@@ -16,5 +16,11 @@ export async function listNotifications(params: NotificationListParams, signal?:
 
 export async function acknowledgeNotification(id: number): Promise<Notification> {
   const response = await apiClient.post<Notification>(`/notifications/${id}/ack`)
+  return response.data
+}
+
+/** Queues a failed delivery again (steward, admin); 409 unless failed, 503 when the queue is down. */
+export async function retryDelivery(id: number): Promise<NotificationDelivery> {
+  const response = await apiClient.post<NotificationDelivery>(`/deliveries/${id}/retry`)
   return response.data
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDate, formatDateTime, formatDayMonth, formatTime, parseApiDate } from './dates'
+import { formatDate, formatDateTime, formatDayMonth, formatLastAttempt, formatTime, parseApiDate } from './dates'
 
 describe('parseApiDate', () => {
   it('reads a timestamp without a zone as UTC', () => {
@@ -46,5 +46,16 @@ describe('date formats', () => {
     expect(formatDateTime(null)).toBe('—')
     expect(formatTime(undefined)).toBe('—')
     expect(formatDate('not a date')).toBe('—')
+  })
+})
+
+describe('formatLastAttempt', () => {
+  it('formats the last delivery attempt in the browser time zone', () => {
+    expect(formatLastAttempt(new Date(2026, 11, 22, 10, 15, 0))).toBe('ostatnia próba 22.12.2026, 10:15')
+    expect(formatLastAttempt('2026-12-22T10:15:00')).toBe(`ostatnia próba ${formatDateTime('2026-12-22T10:15:00')}`)
+  })
+
+  it('says when there was no attempt yet', () => {
+    expect(formatLastAttempt(null)).toBe('bez prób')
   })
 })

@@ -116,6 +116,41 @@ def test_task_records_source_sql_error_in_polish(session_factory, source_databas
     )
 
 
+@pytest.mark.parametrize(
+    ("sql", "status", "error_message"),
+    [
+        (
+            """SELECT COUNT(*) FROM dq_source.customers WHERE '{"a":true}'::jsonb ? 'a'""",
+            models.ExecutionStatus.ERROR.value,
+            "Zapytanie custom_sql zawiera dwukropek bezpośrednio przed nazwą (np. „:true”), "
+            "który jest traktowany jako parametr zapytania. Zapisz go jako „\\:” albo oddziel go "
+            "spacją od nazwy.",
+        ),
+        (
+            """SELECT COUNT(*) FROM dq_source.customers WHERE '{"a"\\:true}'::jsonb ? 'b'""",
+            models.ExecutionStatus.SUCCESS.value,
+            None,
+        ),
+    ],
+    ids=["bind-parameter", "escaped"],
+)
+def test_task_handles_colon_before_a_name(
+    session_factory, source_database_url, sql, status, error_message
+):
+    # A rule created before the validation of ADR-047 may still hold such a query.
+    rule_id = add_rule(session_factory, encrypt_connection_uri(source_database_url))
+    with session_factory() as db:
+        rule = db.get(models.ValidationRule, rule_id)
+        rule.rule_type, rule.check_type, rule.target_column = models.RuleType.CUSTOM_SQL, None, None
+        rule.custom_sql = sql
+        db.commit()
+
+    result = celery_worker.execute_validation_rule.run(rule_id)
+
+    assert result["status"] == status
+    assert result.get("error_message") == error_message
+
+
 def test_task_records_dqs_snapshot(session_factory, source_database_url):
     rule_id = add_rule(session_factory, encrypt_connection_uri(source_database_url), 0.2)
 

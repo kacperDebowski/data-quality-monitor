@@ -47,7 +47,7 @@ class WebhookTarget:
     host: str
     port: int
     path: str
-    address: str
+    addresses: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -92,10 +92,21 @@ def mask_webhook_url(url: str) -> str:
     return f"{parts.scheme.lower()}://{host}{port}"
 
 
+NAT64_NETWORKS = (
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+)
+MAX_ADDRESSES = 3
+
+
 def is_public_address(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%", 1)[0])
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
+    # NAT64 prefixes embed an IPv4 address that a translator reaches on the operator's network,
+    # so they are rejected whatever address they embed.
+    if any(ip in network for network in NAT64_NETWORKS):
+        return False
     # is_global excludes loopback, private, link-local, reserved, unspecified and 100.64.0.0/10.
     return ip.is_global and not ip.is_multicast
 
@@ -118,7 +129,7 @@ def resolve_target(url: str, allow_private: bool) -> WebhookTarget:
     path = parts.path or "/"
     if parts.query:
         path = f"{path}?{parts.query}"
-    return WebhookTarget(scheme, parts.hostname, port, path, addresses[0])
+    return WebhookTarget(scheme, parts.hostname, port, path, tuple(addresses[:MAX_ADDRESSES]))
 
 
 def validate_webhook_url(url: str, allow_private: bool) -> None:
@@ -169,23 +180,34 @@ def encode_payload(payload: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
+def connect_to_first(addresses: tuple[str, ...], port: int, timeout: float) -> socket.socket:
+    """Tries the checked addresses in order and raises the last error when none accepts."""
+    last_error: OSError | None = None
+    for address in addresses:
+        try:
+            return socket.create_connection((address, port), timeout)
+        except OSError as error:
+            last_error = error
+    raise last_error
+
+
 class PinnedHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, host: str, port: int, address: str, timeout: float):
+    def __init__(self, host: str, port: int, addresses: tuple[str, ...], timeout: float):
         super().__init__(host, port, timeout=timeout)
-        self.pinned_address = address
+        self.pinned_addresses = addresses
 
     def connect(self) -> None:
-        self.sock = socket.create_connection((self.pinned_address, self.port), self.timeout)
+        self.sock = connect_to_first(self.pinned_addresses, self.port, self.timeout)
 
 
 class PinnedHTTPSConnection(http.client.HTTPSConnection):
-    def __init__(self, host: str, port: int, address: str, timeout: float):
+    def __init__(self, host: str, port: int, addresses: tuple[str, ...], timeout: float):
         self.tls_context = ssl.create_default_context()
         super().__init__(host, port, timeout=timeout, context=self.tls_context)
-        self.pinned_address = address
+        self.pinned_addresses = addresses
 
     def connect(self) -> None:
-        raw = socket.create_connection((self.pinned_address, self.port), self.timeout)
+        raw = connect_to_first(self.pinned_addresses, self.port, self.timeout)
         # The certificate is verified against the host name, not the pinned address.
         self.sock = self.tls_context.wrap_socket(raw, server_hostname=self.host)
 
@@ -217,7 +239,7 @@ def send_webhook(
         return SendResult(False, True, str(error))
 
     connection_class = PinnedHTTPSConnection if target.scheme == "https" else PinnedHTTPConnection
-    connection = connection_class(target.host, target.port, target.address, TIMEOUT_SECONDS)
+    connection = connection_class(target.host, target.port, target.addresses, TIMEOUT_SECONDS)
     request_headers = {
         "Content-Type": "application/json; charset=utf-8",
         "User-Agent": USER_AGENT,

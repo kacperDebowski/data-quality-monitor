@@ -27,6 +27,12 @@ export const SIDE_PANEL_LAYOUTS = {
     stickyClass:
       'min-[1366px]:sticky min-[1366px]:top-6 min-[1366px]:max-h-[calc(100vh-3rem)] min-[1366px]:overflow-y-auto',
   },
+  notifications: {
+    minWidth: 1440,
+    gridClass: 'min-[1440px]:grid-cols-[minmax(0,1fr)_320px]',
+    stickyClass:
+      'min-[1440px]:sticky min-[1440px]:top-6 min-[1440px]:max-h-[calc(100vh-3rem)] min-[1440px]:overflow-y-auto',
+  },
   profiling: {
     minWidth: 1366,
     gridClass: 'min-[1366px]:grid-cols-[minmax(0,1fr)_300px]',

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { acknowledgeNotification } from '../../api/notifications'
-import type { Notification, NotificationKind } from '../../api/types'
+import type { Notification, NotificationDelivery, NotificationKind } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { InlineAlert } from '../../components/ui/InlineAlert'
@@ -10,6 +10,7 @@ import { formatDateTime } from '../../lib/dates'
 import { normalizeError } from '../../lib/errors'
 import { NOTIFICATION_KIND_LABELS, codeLabel } from '../../lib/labels'
 import { isUnread, notificationLink } from '../../lib/notifications'
+import { DeliveryList } from './DeliveryList'
 
 const KIND_TONES: Record<NotificationKind, TagTone> = {
   statistical_outlier: 'accent',
@@ -21,9 +22,18 @@ interface NotificationCardProps {
   notification: Notification
   canAcknowledge: boolean
   onAcknowledged: (notification: Notification) => void
+  /** Steward and admin may retry a failed webhook delivery. */
+  canRetry: boolean
+  onRetried: (delivery: NotificationDelivery) => void
 }
 
-export function NotificationCard({ notification, canAcknowledge, onAcknowledged }: NotificationCardProps) {
+export function NotificationCard({
+  notification,
+  canAcknowledge,
+  onAcknowledged,
+  canRetry,
+  onRetried,
+}: NotificationCardProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const unread = isUnread(notification)
@@ -71,6 +81,9 @@ export function NotificationCard({ notification, canAcknowledge, onAcknowledged 
         </div>
       </div>
       {error && <InlineAlert tone="error">{error}</InlineAlert>}
+      {notification.deliveries.length > 0 && (
+        <DeliveryList deliveries={notification.deliveries} canRetry={canRetry} onRetried={onRetried} />
+      )}
     </Card>
   )
 }
