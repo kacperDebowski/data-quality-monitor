@@ -59,8 +59,9 @@ Zakres obowiązkowy (ADR-008): wyniki na poziomie tabeli i kolumny, trendy jako�
 
 - Faza 1 (Zakończona): Konfiguracja środowiska Docker, schemat bazy danych, modele ORM i podstawowe operacje CRUD.
 - Faza 2 (Zakończona): Integracja brokera Redis i workera Celery, implementacja asynchronicznego silnika walidacji SQL oraz historii wykonań.
-- Faza 3 (W trakcie): Implementacja interfejsu użytkownika w React (Dark Mode, paleta Zinc), podpięcie wykresów (Recharts) oraz integracja z endpointami FastAPI przez Axios.
+- Faza 3 (Zakończona): Backend według `docs/MODEL_API.md` (migracje Alembic, szyfrowanie Fernet, silnik reguł Strategy, ochrona zapytań do źródeł, DQS i migawki, harmonogram Celery Beat, JWT i role, profilowanie, detekcja statystyczna i powiadomienia) oraz interfejs React według `docs/FRONTEND.md` (kroki F0 do F11).
+- Faza 4 (W trakcie): Dostarczanie powiadomień webhookiem (ADR-046), testy całej aplikacji, studium przypadku na zbiorze syntetycznym i zbiorze Olist (ADR-019, ADR-043) oraz wdrożenie w Docker Compose.
 
 ## 5. Dokumentacja decyzji
 
-Decyzje architektoniczne są zapisane w `docs/DECISIONS.md` (ADR-001 do ADR-020). Decyzje otwarte wymieniono na końcu tego pliku.
+Decyzje architektoniczne są zapisane w `docs/DECISIONS.md` (ADR-001 do ADR-048).

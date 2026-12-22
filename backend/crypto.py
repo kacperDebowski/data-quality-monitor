@@ -4,13 +4,14 @@ from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy.engine import make_url
 
 from config import get_settings
+from source_db import UserFacingError
 
 MASK = "***"
 # libpq accepts credentials as query parameters as well as in the userinfo part of the URI.
 SENSITIVE_QUERY_KEYS = {"password", "sslpassword"}
 
 
-class ConnectionUriDecryptionError(Exception):
+class ConnectionUriDecryptionError(UserFacingError):
     pass
 
 
@@ -18,18 +19,26 @@ def _fernet() -> Fernet:
     return Fernet(get_settings().fernet_key)
 
 
-def encrypt_connection_uri(uri: str) -> str:
-    return _fernet().encrypt(uri.encode("utf-8")).decode("ascii")
+def encrypt_text(value: str) -> str:
+    return _fernet().encrypt(value.encode("utf-8")).decode("ascii")
 
 
-def decrypt_connection_uri(token: str) -> str:
+def decrypt_text(token: str, what: str = "danych") -> str:
     try:
         return _fernet().decrypt(token.encode("ascii")).decode("utf-8")
     except (InvalidToken, UnicodeEncodeError):
         raise ConnectionUriDecryptionError(
-            "Nie można odszyfrować adresu połączenia. Sprawdź, czy FERNET_KEY jest tym samym "
+            f"Nie można odszyfrować {what}. Sprawdź, czy FERNET_KEY jest tym samym "
             "kluczem, którym zaszyfrowano dane."
         ) from None
+
+
+def encrypt_connection_uri(uri: str) -> str:
+    return encrypt_text(uri)
+
+
+def decrypt_connection_uri(token: str) -> str:
+    return decrypt_text(token, "adresu połączenia")
 
 
 def mask_connection_uri(uri: str) -> str:

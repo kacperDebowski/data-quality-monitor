@@ -1,7 +1,8 @@
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DatabaseError
 
 import models
@@ -152,8 +153,8 @@ def custom_sql_payload(**overrides):
         "rule_type": "custom_sql",
         "check_type": None,
         "target_column": None,
-        "custom_sql": "SELECT COUNT(*) FROM orders WHERE total < 0",
-        "total_sql": "SELECT COUNT(*) FROM orders",
+        "custom_sql": "SELECT COUNT(*) FROM dq_source.customers WHERE age < 0",
+        "total_sql": "SELECT COUNT(*) FROM dq_source.customers",
         "dimension": "consistency",
     }
     payload.update(overrides)
@@ -166,7 +167,7 @@ def test_create_custom_sql_rule(client, database_id):
     assert response.status_code == 200
     body = response.json()
     assert body["check_type"] is None
-    assert body["total_sql"] == "SELECT COUNT(*) FROM orders"
+    assert body["total_sql"] == "SELECT COUNT(*) FROM dq_source.customers"
     assert body["dimension"] == "consistency"
 
 
@@ -310,6 +311,81 @@ def test_custom_sql_target_table_must_exist(client, database_id):
     assert response.status_code == 422
 
 
+def test_invalid_regex_pattern_is_rejected(client, database_id):
+    response = create_rule(client, database_id, check_type="regex", parameters={"pattern": "(["})
+
+    assert response.status_code == 422
+    assert "wyrażeniem regularnym PostgreSQL" in response.json()["detail"]
+
+
+WRITING_QUERIES = {
+    "delete": "DELETE FROM dq_source.countries",
+    "update": "UPDATE dq_source.countries SET code = 'XX'",
+    "writing-cte": "WITH removed AS (DELETE FROM dq_source.countries RETURNING 1) "
+    "SELECT COUNT(*) FROM removed",
+    "multiple-statements": "SELECT 0; DELETE FROM dq_source.countries",
+    "select-into": "SELECT code INTO dq_source.copy FROM dq_source.countries",
+}
+
+
+@pytest.mark.parametrize("field", ["custom_sql", "total_sql"])
+@pytest.mark.parametrize("sql", WRITING_QUERIES.values(), ids=WRITING_QUERIES.keys())
+def test_writing_queries_are_rejected_without_running(
+    client, database_id, source_database_url, field, sql
+):
+    response = create_rule(client, database_id, **custom_sql_payload(**{field: sql}))
+
+    assert response.status_code == 422
+    assert field in response.json()["detail"]
+    engine = create_engine(source_database_url)
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT COUNT(*) FROM dq_source.countries")) == 2
+        assert connection.scalar(text("SELECT to_regclass('dq_source.copy')")) is None
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("sql", "message"),
+    [
+        ("SELECT COUNT(* FROM dq_source.customers", "błąd składni"),
+        ("SELECT COUNT(*) FROM dq_source.missing", "„dq_source.missing” nie istnieje"),
+        ("SELECT COUNT(missing) FROM dq_source.customers", "kolumna „missing” nie istnieje"),
+    ],
+    ids=["syntax", "table", "column"],
+)
+def test_invalid_custom_sql_is_rejected_in_polish(client, database_id, sql, message):
+    response = create_rule(client, database_id, **custom_sql_payload(custom_sql=sql))
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail.startswith("Zapytanie custom_sql jest nieprawidłowe")
+    assert message in detail
+    assert "does not exist" not in detail and "syntax error" not in detail
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "-- liczba ujemnych\nSELECT COUNT(*) FROM dq_source.customers WHERE age < 0;",
+        "WITH bad AS (SELECT * FROM dq_source.customers WHERE age < 0) SELECT COUNT(*) FROM bad",
+    ],
+    ids=["comment-and-semicolon", "with"],
+)
+def test_read_queries_are_accepted(client, database_id, sql):
+    assert create_rule(client, database_id, **custom_sql_payload(custom_sql=sql)).status_code == 200
+
+
+def test_custom_sql_validation_does_not_execute_the_query(client, database_id):
+    started = time.perf_counter()
+
+    response = create_rule(
+        client, database_id, **custom_sql_payload(custom_sql="SELECT COUNT(*) FROM pg_sleep(5)")
+    )
+
+    assert response.status_code == 200
+    assert time.perf_counter() - started < 3
+
+
 def test_unreachable_source_returns_bad_gateway(client):
     database_id = client.post(
         "/connections/",
@@ -319,7 +395,7 @@ def test_unreachable_source_returns_bad_gateway(client):
     response = create_rule(client, database_id)
 
     assert response.status_code == 502
-    assert response.json()["detail"].startswith("Błąd połączenia z bazą źródłową")
+    assert response.json()["detail"].startswith("Błąd połączenia z bazą źródłową: nie można")
 
 
 def test_scheduled_rule_is_due_at_the_next_dispatcher_tick(client, database_id):

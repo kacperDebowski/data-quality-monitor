@@ -100,6 +100,22 @@ def test_task_records_source_error_without_result(session_factory, source_databa
     )
 
 
+def test_task_records_source_sql_error_in_polish(session_factory, source_database_url):
+    rule_id = add_rule(session_factory, encrypt_connection_uri(source_database_url))
+    with session_factory() as db:
+        rule = db.get(models.ValidationRule, rule_id)
+        rule.rule_type, rule.check_type, rule.target_column = models.RuleType.CUSTOM_SQL, None, None
+        rule.custom_sql = "SELECT COUNT(agee) FROM dq_source.customers"
+        db.commit()
+
+    result = celery_worker.execute_validation_rule.run(rule_id)
+
+    assert result["status"] == models.ExecutionStatus.ERROR.value
+    assert result["error_message"] == (
+        "Błąd bazy źródłowej: kolumna „agee” nie istnieje (SQLSTATE 42703)."
+    )
+
+
 def test_task_records_dqs_snapshot(session_factory, source_database_url):
     rule_id = add_rule(session_factory, encrypt_connection_uri(source_database_url), 0.2)
 

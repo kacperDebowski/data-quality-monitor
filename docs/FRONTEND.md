@@ -181,7 +181,7 @@ Pliki w `api/` zawierają wyłącznie typowane funkcje wywołujące endpointy (b
 
 - `formatPercent(fraction, digits)`: `Intl.NumberFormat('pl-PL', style: 'percent')`; DQS i wyniki zbiorcze 1 miejsce po przecinku, progi i odsetki anomalii 2 miejsca („93,8%”, „1,00%”).
 - `formatInt(n)`: `useGrouping: 'always'` (w `pl-PL` domyślnie liczby czterocyfrowe nie są grupowane, a makieta pokazuje „6 540”); separator to spacja niełamliwa.
-- `formatZ(z)`: jedno miejsce po przecinku, minus jako U+2212 („−0,40”, „16,0”). `formatDuration(ms)`: „412 ms”, „30 012 ms”.
+- `formatZ(z)`: dwa miejsca po przecinku dla |z| < 10, jedno od 10 w górę; minus jako U+2212, pomijany, gdy wartość zaokrągla się do zera („−0,40”, „1,12”, „16,0”, „−12,3”, „0,00” dla −0,001); brak wartości to „—”. `formatDuration(ms)`: „412 ms”, „30 012 ms”.
 - `formatDateTime`, `formatTime`, `formatDate` (`pl-PL`, strefa przeglądarki): „14.12.2026, 14:02”, „14:02:00”, „14.12.2026”. `parseApiDate` dopisuje `Z` do czasu bez strefy.
 - `pluralPl(n, one, few, many)`: „1 reguła”, „2 reguły”, „5 reguł”, „12 reguł”, „22 reguły” (formy `few` dla końcówek 2 do 4 z wyjątkiem 12 do 14).
 - `stats.ts`: średnia i odchylenie standardowe próby (`n - 1`) dla panelu szczegółów wykonania (sekcja 8.6).
@@ -200,9 +200,9 @@ Ciemny motyw, paleta `zinc` z akcentem `sky`. Tokeny w Tailwind:
 | Tekst podstawowy / nagłówki | `text-zinc-200` (#e4e4e7) / `text-zinc-50` (#fafafa) |
 | Tekst pomocniczy | `text-zinc-400` (#a1a1aa) |
 | Akcent, wykresy, paski | `sky-400` (#38bdf8); linki `sky-300` (#7dd3fc), hover `sky-200` |
-| Sukces (`success`) | tło `teal-400/10`, tekst `teal-300`, pasek `teal-400` |
-| Niezaliczona (`failed`) | tło `orange-400/10`, tekst `orange-300`, pasek `orange-400` |
-| Błąd wykonania (`error`) | tło `rose-400/10`, tekst `rose-300`, pasek `rose-400` |
+| Sukces (`success`) | tło `teal-400/12`, tekst `teal-300`, pasek `teal-400` |
+| Niezaliczona (`failed`) | tło `orange-400/12`, tekst `orange-300`, pasek `orange-400` |
+| Błąd wykonania (`error`) | tło `rose-400/12`, tekst `rose-300`, pasek `rose-400` |
 | Brak wyniku | `zinc-600` (#52525b), etykieta „brak” lub „nieuruchomiona” |
 | Pola i przyciski | `border-zinc-700` (#3f3f46), `rounded-lg`, wysokość min. 40 px |
 | Znaczniki (chipy) | `rounded-md`, `text-[11px] font-semibold`, `px-1.5 py-0.5` |
@@ -396,7 +396,7 @@ Po commicie użytkownik pisze „sprawdź krok F{N}”. Przegląd obejmuje: zgod
 
 ## 11. Kwestie otwarte
 
-1. **Dane osobowe w wynikach profilowania.** Pola `min_value`, `max_value` i `value_distribution` zawierają surowe wartości z bazy źródłowej (w makiecie np. numery PESEL). Frontend wyświetla je tak, jak zwraca API. Decyzja o maskowaniu wartości wrażliwych kolumn (po stronie API) lub ograniczeniu widoku do roli `admin` wymaga uzgodnienia i osobnego ADR-u; nie implementować jej samodzielnie.
+1. **Dane osobowe w wynikach profilowania.** Pola `min_value`, `max_value` i `value_distribution` zawierają surowe wartości z bazy źródłowej (w makiecie np. numery PESEL). Frontend wyświetla je tak, jak zwraca API. Wartości nie są maskowane, a dostęp mają role `steward` i `admin`; uzasadnienie i kierunek rozwoju (maskowanie per kolumna) opisuje ADR-045.
 2. **Brak statusu zadania profilowania** (ADR-038): zlecenie bez widocznego błędu workera kończy się wyłącznie limitem czasu po stronie interfejsu.
 3. **Token bez odświeżania** (60 minut, ADR-037): po wygaśnięciu użytkownik loguje się ponownie, a niezapisany formularz jest tracony.
 4. **Kanał powiadomień poza aplikacją**, ostateczny zestaw ról i publiczny zbiór danych: otwarte decyzje z `docs/DECISIONS.md`, niezwiązane z tym dokumentem.

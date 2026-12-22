@@ -171,6 +171,7 @@ def test_failed_task_stores_nothing(add_connection, session_factory):
 
     assert result["status"] == "error"
     assert result["message"].startswith("Błąd połączenia z bazą źródłową")
+    assert "Can't create a connection" not in result["message"]
     assert stored_results(session_factory) == []
 
 

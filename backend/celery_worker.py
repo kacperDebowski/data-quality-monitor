@@ -5,20 +5,24 @@ from celery import Celery
 from sqlalchemy import or_, select
 
 import models
-from alerts import latest_dqs, notify_dqs, notify_execution
+from alerts import latest_dqs, notify_dqs, notify_execution, pending_delivery_ids
 from config import get_settings
-from crypto import decrypt_connection_uri
+from crypto import decrypt_connection_uri, decrypt_text
 from database import SessionLocal
 from engine import evaluate_status, run_rule
 from profiling import profile_table
 from quality import record_snapshot
-from source_db import describe_error
+from source_db import UserFacingError, describe_error
+from webhooks import build_payload, encode_payload, send_webhook
 
 REDIS_URL = get_settings().redis_url
 DISPATCH_PERIOD_SECONDS = 60
 # next_run_at is computed from the dispatcher's own clock, which lags the Beat tick slightly;
 # without a tolerance a rule due "now" would wait for the following tick (ADR-035).
 DISPATCH_TOLERANCE = timedelta(seconds=DISPATCH_PERIOD_SECONDS / 2)
+# Delays before the 2nd and 3rd delivery attempt (ADR-046: at most 3 attempts, growing delay).
+DELIVERY_RETRY_DELAYS_SECONDS = (10, 60)
+QUEUE_FAILED_MESSAGE = "Nie udało się zakolejkować wysyłki; ponów dostawę."
 logger = logging.getLogger(__name__)
 
 celery_app = Celery("data_quality_tasks", broker=REDIS_URL, backend=REDIS_URL)
@@ -148,6 +152,8 @@ def execute_validation_rule(rule_id: int, trigger: str = models.ExecutionTrigger
             db.rollback()
             logger.exception("Failed to record DQS snapshot for database %s", rule.database_id)
 
+        queue_deliveries(db, notifications)
+
         return {
             "rule_id": rule.id,
             "history_id": history_entry.id,
@@ -206,6 +212,95 @@ def profile_source_table(database_id: int, table: str, column: str | None = None
             "status": "success",
             "target_table": profiles[0].target_table if profiles else table,
             "columns": [profile.target_column for profile in profiles],
+        }
+    finally:
+        db.close()
+
+
+def queue_deliveries(db, notifications: list[models.Notification]) -> None:
+    """Queues the deliveries of committed notifications; failures never affect the execution."""
+    try:
+        delivery_ids = pending_delivery_ids(db, notifications)
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to read webhook deliveries")
+        return
+    for delivery_id in delivery_ids:
+        try:
+            deliver_notification.delay(delivery_id)
+        except Exception:
+            logger.exception("Failed to queue webhook delivery %s", delivery_id)
+            # Marked FAILED instead of staying PENDING forever, so a steward can retry it.
+            delivery = db.get(models.NotificationDelivery, delivery_id)
+            if delivery is not None:
+                delivery.status = models.DeliveryStatus.FAILED
+                delivery.error_message = QUEUE_FAILED_MESSAGE
+                db.commit()
+
+
+def finish_delivery(delivery: models.NotificationDelivery, status, message: str | None) -> None:
+    delivery.status = status
+    delivery.error_message = message
+    if status == models.DeliveryStatus.SENT:
+        delivery.delivered_at = delivery.last_attempt_at
+
+
+@celery_app.task(
+    name="deliver_notification", bind=True, max_retries=len(DELIVERY_RETRY_DELAYS_SECONDS)
+)
+def deliver_notification(self, delivery_id: int):
+    """Sends one notification to one webhook; retries go back to the queue with a countdown.
+
+    No sleep happens here: with --pool=solo (ADR-004) the only worker thread stays free for other
+    tasks while a retry waits in the broker.
+    """
+    db = SessionLocal()
+    try:
+        delivery = db.get(models.NotificationDelivery, delivery_id)
+        if delivery is None or delivery.status != models.DeliveryStatus.PENDING:
+            return {"delivery_id": delivery_id, "status": "skipped"}
+
+        settings = get_settings()
+        now = models.utc_now()
+        delivery.attempts += 1
+        delivery.last_attempt_at = now
+        channel = delivery.channel
+        if not channel.is_active:
+            finish_delivery(delivery, models.DeliveryStatus.FAILED, "Kanał jest nieaktywny.")
+            db.commit()
+            return {"delivery_id": delivery_id, "status": delivery.status.value}
+        try:
+            url = decrypt_text(channel.url_encrypted, "adresu kanału")
+            secret = decrypt_text(channel.secret_encrypted, "sekretu kanału")
+        except UserFacingError as error:
+            finish_delivery(delivery, models.DeliveryStatus.FAILED, str(error))
+            db.commit()
+            return {"delivery_id": delivery_id, "status": delivery.status.value}
+
+        payload = build_payload(delivery.notification, settings.app_base_url, now)
+        result = send_webhook(
+            url,
+            secret,
+            encode_payload(payload),
+            {"X-DQM-Event": payload["kind"], "X-DQM-Delivery": str(delivery.id)},
+            settings.webhook_allow_private_targets,
+        )
+        retries = self.request.retries or 0
+        if result.ok:
+            finish_delivery(delivery, models.DeliveryStatus.SENT, None)
+        elif result.retryable and retries < len(DELIVERY_RETRY_DELAYS_SECONDS):
+            # Stays PENDING with the last error visible until the next attempt.
+            delivery.error_message = result.message
+            db.commit()
+            raise self.retry(countdown=DELIVERY_RETRY_DELAYS_SECONDS[retries])
+        else:
+            finish_delivery(delivery, models.DeliveryStatus.FAILED, result.message)
+        db.commit()
+        return {
+            "delivery_id": delivery_id,
+            "status": delivery.status.value,
+            "attempts": delivery.attempts,
+            "status_code": result.status_code,
         }
     finally:
         db.close()

@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from models import CheckType, RuleType
+from source_db import UserFacingError
 
 # Unqualified table names resolve to this schema, matching PostgreSQL's default search_path.
 DEFAULT_SCHEMA = "public"
@@ -30,7 +31,7 @@ ORDER BY c.table_schema, c.table_name, c.ordinal_position
 TABLE_FILTER = "AND c.table_schema = :schema AND c.table_name = :name"
 
 
-class IdentifierError(Exception):
+class IdentifierError(UserFacingError):
     pass
 
 

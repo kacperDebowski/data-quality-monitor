@@ -164,3 +164,100 @@ def source_database_url(test_database_url):
     with engine.begin() as connection:
         connection.execute(text(f"DROP SCHEMA {SOURCE_SCHEMA} CASCADE"))
     engine.dispose()
+
+
+class WebhookReceiver:
+    """Local HTTP receiver on 127.0.0.1; each request is answered with the queued status."""
+
+    def __init__(self):
+        import http.server
+        import threading
+
+        self.requests: list[dict] = []
+        self.status = 200
+        self.headers: dict[str, str] = {}
+        self.delay_seconds = 0.0
+        receiver = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                import time
+
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                receiver.requests.append(
+                    {"path": self.path, "headers": dict(self.headers), "body": body}
+                )
+                if receiver.delay_seconds:
+                    time.sleep(receiver.delay_seconds)
+                self.send_response(receiver.status)
+                for name, value in receiver.headers.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    @property
+    def port(self) -> int:
+        return self.server.server_address[1]
+
+    def url(self, path: str = "/hook") -> str:
+        return f"http://127.0.0.1:{self.port}{path}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def webhook_receiver():
+    receiver = WebhookReceiver()
+    yield receiver
+    receiver.close()
+
+
+@pytest.fixture
+def allow_private_webhooks(monkeypatch):
+    """Development switch of the SSRF guard, as WEBHOOK_ALLOW_PRIVATE_TARGETS=true would set."""
+    from config import get_settings
+
+    monkeypatch.setattr(get_settings(), "webhook_allow_private_targets", True)
+
+
+@pytest.fixture
+def fake_dns(monkeypatch):
+    """Maps host names to addresses for the SSRF checks; literal addresses resolve to themselves."""
+    import ipaddress
+    import socket
+
+    import webhooks
+
+    table: dict[str, list[str]] = {}
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        try:
+            ipaddress.ip_address(host)
+            addresses = [host]
+        except ValueError:
+            if host not in table:
+                raise socket.gaierror("unknown host") from None
+            addresses = table[host]
+        return [
+            (
+                socket.AF_INET6 if ":" in address else socket.AF_INET,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                (address, port),
+            )
+            for address in addresses
+        ]
+
+    monkeypatch.setattr(webhooks.socket, "getaddrinfo", getaddrinfo)
+    return table

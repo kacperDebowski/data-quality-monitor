@@ -44,7 +44,7 @@ def test_schema_of_unreachable_source_returns_bad_gateway(client):
     response = client.get(f"/connections/{connection_id}/schema")
 
     assert response.status_code == 502
-    assert "Błąd połączenia z bazą źródłową" in response.json()["detail"]
+    assert response.json()["detail"].startswith("Błąd połączenia z bazą źródłową: nie można")
 
 
 @pytest.fixture

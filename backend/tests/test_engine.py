@@ -10,7 +10,13 @@ from engine import (
 )
 from introspection import IdentifierError, TableName
 from models import CheckType, ExecutionStatus, QualityDimension, RuleType, ValidationRule
-from source_db import SourceDatabaseError, describe_error, normalize_source_uri
+from source_db import (
+    CONNECTION_FAILED_MESSAGE,
+    SourceDatabaseError,
+    describe_error,
+    normalize_source_uri,
+    translate_server_error,
+)
 
 CUSTOMERS = "dq_source.customers"
 
@@ -141,8 +147,10 @@ def test_source_sql_error_is_reported_without_sqlalchemy_dump(source_database_ur
         run_rule(source_database_url, rule)
 
     message = describe_error(error.value)
-    assert message.startswith("Błąd bazy źródłowej:")
-    assert "missing" in message
+    assert message == (
+        "Błąd bazy źródłowej: tabela lub widok „dq_source.missing” nie istnieje albo konto nie ma "
+        "do niego dostępu (SQLSTATE 42P01)."
+    )
     assert "[SQL:" not in message
 
 
@@ -171,7 +179,53 @@ def test_statement_timeout_stops_long_query(source_database_url):
     with pytest.raises(Exception) as error:
         run_rule(source_database_url, rule, statement_timeout_seconds=1)
 
-    assert "statement timeout" in describe_error(error.value)
+    assert describe_error(error.value) == (
+        "Błąd bazy źródłowej: zapytanie przekroczyło limit czasu wykonania (statement_timeout) "
+        "i zostało przerwane (SQLSTATE 57014)."
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "server_message", "expected"),
+    [
+        ("42703", 'column "agee" does not exist', "kolumna „agee” nie istnieje (SQLSTATE 42703)."),
+        ("42601", 'syntax error at or near "FROM"', "błąd składni zapytania SQL (SQLSTATE 42601)."),
+        ("22P02", 'invalid input syntax for type integer: "x"', "nieprawidłowy format wartości"),
+        ("2201B", "invalid regular expression: brackets [] not balanced", "wyrażenie regularne"),
+        ("42501", 'permission denied for table "orders"', "uprawnień do obiektu „orders”"),
+        ("28P01", 'password authentication failed for user "reader"', "nieprawidłowy użytkownik"),
+        ("3D000", 'database "shop" does not exist', "baza danych „shop” nie istnieje"),
+    ],
+)
+def test_server_errors_are_translated_to_polish(code, server_message, expected):
+    message = translate_server_error(code, server_message)
+
+    assert message.startswith("Błąd bazy źródłowej: ")
+    assert expected in message
+    assert server_message not in message
+
+
+def test_unknown_codes_fall_back_to_a_polish_message_with_the_code():
+    assert translate_server_error("XX000", "internal error") == (
+        "Błąd bazy źródłowej (SQLSTATE XX000)."
+    )
+    assert translate_server_error("08006", "connection failure").startswith(
+        "Błąd połączenia z bazą źródłową: połączenie zostało przerwane"
+    )
+
+
+def test_unreachable_host_gets_a_polish_message():
+    with pytest.raises(Exception) as error:
+        run_rule("postgresql://u:p@127.0.0.1:1/db", custom_sql_rule("SELECT 0"))
+
+    assert describe_error(error.value) == CONNECTION_FAILED_MESSAGE
+
+
+def test_own_errors_keep_their_messages_and_others_are_hidden():
+    assert describe_error(RuleExecutionError("Komunikat.")) == "Komunikat."
+    assert describe_error(KeyError("pattern")) == (
+        "Nieoczekiwany błąd podczas komunikacji z bazą źródłową."
+    )
 
 
 def test_unqualified_table_name_resolves_to_public_schema():

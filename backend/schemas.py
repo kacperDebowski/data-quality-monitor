@@ -6,13 +6,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
-from crypto import decrypt_connection_uri, mask_connection_uri
+from crypto import decrypt_connection_uri, decrypt_text, mask_connection_uri
 from introspection import SourceTable
 from models import (
     CheckType,
     DatabaseConnection,
+    DeliveryStatus,
     ExecutionStatus,
     ExecutionTrigger,
+    NotificationChannel,
+    NotificationChannelType,
     NotificationKind,
     QualityDimension,
     RuleExecutionHistory,
@@ -20,6 +23,7 @@ from models import (
     UserRole,
     ValidationRule,
 )
+from webhooks import WebhookUrlError, mask_webhook_url, parse_webhook_url
 
 # --- Users and authentication (ADR-018, ADR-026) ---
 
@@ -520,6 +524,16 @@ class ProfilingResultResponse(BaseModel):
 # --- Notifications (ADR-025, ADR-039) ---
 
 
+class NotificationDeliveryResponse(BaseModel):
+    id: int
+    channel_id: int
+    channel_label: str = Field(..., description="Schemat i host odbiorcy, bez ścieżki i sekretu")
+    status: DeliveryStatus
+    attempts: int
+    last_attempt_at: datetime | None = None
+    error_message: str | None = None
+
+
 class NotificationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -530,3 +544,128 @@ class NotificationResponse(BaseModel):
     message: str
     created_at: datetime
     acknowledged_at: datetime | None = None
+    deliveries: list[NotificationDeliveryResponse] = Field(
+        default_factory=list, description="Dostawy webhookiem (ADR-046)"
+    )
+
+
+# --- Notification channels (webhooks, ADR-046) ---
+
+WEBHOOK_SECRET_MIN_LENGTH = 16
+WEBHOOK_URL_MAX_LENGTH = 2000
+
+
+def check_webhook_url(value: str) -> str:
+    try:
+        parse_webhook_url(value)
+    except WebhookUrlError as error:
+        raise ValueError(str(error)) from None
+    return value.strip()
+
+
+def check_kinds(kinds: list[NotificationKind]) -> list[NotificationKind]:
+    if len(set(kinds)) != len(kinds):
+        raise ValueError("Rodzaje zdarzeń (kinds) nie mogą się powtarzać.")
+    return kinds
+
+
+class NotificationChannelCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    channel_type: NotificationChannelType = NotificationChannelType.WEBHOOK
+    url: str = Field(..., min_length=1, max_length=WEBHOOK_URL_MAX_LENGTH)
+    secret: str = Field(
+        ...,
+        min_length=WEBHOOK_SECRET_MIN_LENGTH,
+        max_length=256,
+        description="Klucz podpisu HMAC-SHA256 (X-DQM-Signature); nigdy nie jest zwracany",
+    )
+    kinds: list[NotificationKind] = Field(..., min_length=1)
+    is_active: bool = True
+
+    _url = field_validator("url")(check_webhook_url)
+    _kinds = field_validator("kinds")(check_kinds)
+
+
+class NotificationChannelUpdate(BaseModel):
+    """Partial update; an omitted or empty secret keeps the current one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(None, min_length=1, max_length=WEBHOOK_URL_MAX_LENGTH)
+    secret: str | None = Field(None, max_length=256)
+    kinds: list[NotificationKind] = Field(None, min_length=1)
+    is_active: bool = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_fixed_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for field in ("channel_type", "database_id"):
+                if field in data:
+                    raise ValueError(f"Nie można zmienić pola {field}; utwórz nowy kanał.")
+            for field in ("url", "kinds", "is_active"):
+                if field in data and data[field] is None:
+                    raise ValueError(f"Pole {field} nie może być puste.")
+        return data
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        return check_webhook_url(value)
+
+    @field_validator("kinds")
+    @classmethod
+    def validate_kinds(cls, value: list[NotificationKind]) -> list[NotificationKind]:
+        return check_kinds(value)
+
+    @field_validator("secret")
+    @classmethod
+    def validate_secret(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        if len(value) < WEBHOOK_SECRET_MIN_LENGTH:
+            raise ValueError(
+                f"Sekret musi mieć co najmniej {WEBHOOK_SECRET_MIN_LENGTH} znaków "
+                "albo pozostać pusty (bez zmian)."
+            )
+        return value
+
+
+class NotificationChannelResponse(BaseModel):
+    id: int
+    database_id: int
+    channel_type: NotificationChannelType
+    url_label: str = Field(..., description="Schemat i host odbiorcy, bez ścieżki i sekretu")
+    kinds: list[NotificationKind]
+    is_active: bool
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, channel: NotificationChannel) -> "NotificationChannelResponse":
+        return cls(
+            id=channel.id,
+            database_id=channel.database_id,
+            channel_type=channel.channel_type,
+            url_label=channel_label(channel),
+            kinds=channel.kinds,
+            is_active=channel.is_active,
+            created_at=channel.created_at,
+        )
+
+
+def channel_label(channel: NotificationChannel) -> str:
+    return mask_webhook_url(decrypt_text(channel.url_encrypted, "adresu kanału"))
+
+
+class ChannelTestResponse(BaseModel):
+    channel_id: int
+    ok: bool
+    message: str
+    status_code: int | None = None
+    duration_ms: int | None = None
+
+
+class DeleteResponse(BaseModel):
+    status: str
+    message: str

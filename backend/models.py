@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import relationship
@@ -66,6 +67,16 @@ class NotificationKind(enum.Enum):
     STATISTICAL_OUTLIER = "statistical_outlier"
 
 
+class NotificationChannelType(enum.Enum):
+    WEBHOOK = "webhook"
+
+
+class DeliveryStatus(enum.Enum):
+    PENDING = "pending"
+    SENT = "sent"
+    FAILED = "failed"
+
+
 # Working role set (ADR-026); the final set is an open decision.
 class UserRole(enum.Enum):
     ADMIN = "admin"  # users, connections and rules
@@ -105,6 +116,9 @@ class DatabaseConnection(Base):
     )
     notifications = relationship(
         "Notification", back_populates="database", cascade="all, delete-orphan"
+    )
+    notification_channels = relationship(
+        "NotificationChannel", back_populates="database", cascade="all, delete-orphan"
     )
 
     __table_args__ = (
@@ -254,7 +268,7 @@ class ProfilingResult(Base):
 
 
 class Notification(Base):
-    """Notification event for data stewards; delivery outside the app is open (ADR-025)."""
+    """Notification event for data stewards; delivered outside the app by webhooks (ADR-046)."""
 
     __tablename__ = "notifications"
     __table_args__ = (Index("ix_notifications_database_created", "database_id", "created_at"),)
@@ -270,3 +284,63 @@ class Notification(Base):
 
     database = relationship("DatabaseConnection", back_populates="notifications")
     rule = relationship("ValidationRule", back_populates="notifications")
+    deliveries = relationship(
+        "NotificationDelivery", back_populates="notification", cascade="all, delete-orphan"
+    )
+
+
+class NotificationChannel(Base):
+    """External delivery target of a database's notifications (ADR-046)."""
+
+    __tablename__ = "notification_channels"
+
+    id = Column(Integer, primary_key=True)
+    database_id = Column(
+        Integer,
+        ForeignKey("database_connections.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    channel_type = Column(Enum(NotificationChannelType), nullable=False)
+    # Fernet ciphertexts like connection_uri (ADR-017); never returned by the API.
+    url_encrypted = Column(Text, nullable=False)
+    secret_encrypted = Column(Text, nullable=False)
+    # NotificationKind values the channel receives; validated by the API schemas.
+    kinds = Column(JSON, nullable=False, default=list)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+
+    database = relationship("DatabaseConnection", back_populates="notification_channels")
+    deliveries = relationship(
+        "NotificationDelivery", back_populates="channel", cascade="all, delete-orphan"
+    )
+
+
+class NotificationDelivery(Base):
+    """One notification sent to one channel, with its attempts (ADR-046)."""
+
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        UniqueConstraint("notification_id", "channel_id", name="uq_notification_deliveries_pair"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    notification_id = Column(
+        Integer, ForeignKey("notifications.id", ondelete="CASCADE"), nullable=False
+    )
+    channel_id = Column(
+        Integer,
+        ForeignKey("notification_channels.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status = Column(Enum(DeliveryStatus), nullable=False, default=DeliveryStatus.PENDING)
+    attempts = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    last_attempt_at = Column(DateTime, nullable=True)
+    delivered_at = Column(DateTime, nullable=True)
+    # Polish, shown to users; never contains the target address or the response body.
+    error_message = Column(Text, nullable=True)
+
+    notification = relationship("Notification", back_populates="deliveries")
+    channel = relationship("NotificationChannel", back_populates="deliveries")

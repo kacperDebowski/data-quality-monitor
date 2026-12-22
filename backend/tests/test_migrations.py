@@ -54,6 +54,11 @@ def test_migrations_match_models_and_downgrade_cleanly(test_database_url):
         command.downgrade(config, "base")
 
         assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
+        with engine.connect() as connection:
+            enum_types = connection.scalars(
+                text("SELECT typname FROM pg_type WHERE typtype = 'e'")
+            ).all()
+        assert not {"notificationchanneltype", "deliverystatus"} & set(enum_types)
     finally:
         engine.dispose()
 

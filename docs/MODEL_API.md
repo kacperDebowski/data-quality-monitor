@@ -107,6 +107,8 @@ erDiagram
 - `ProfilingResult`: wynik profilowania jednej kolumny (liczba wierszy, NULL, wartości unikatowe, min, max, rozkład wartości jako JSON).
 - `DqsSnapshot`: Data Quality Score bazy po każdym przebiegu reguł; `dimension_scores` to JSON z wynikiem per wymiar. Podstawa trendów i alertów.
 - `Notification`: zdarzenie powiadomienia (ADR-025).
+- `NotificationChannel`: kanał dostarczania powiadomień bazy poza aplikację (ADR-046, ADR-048): `database_id` (usunięcie bazy usuwa kanały), `channel_type` (`WEBHOOK`), `url_encrypted` i `secret_encrypted` (szyfrogramy Fernet jak `connection_uri`), `kinds` (JSON, lista wartości `NotificationKind`), `is_active`, `created_at`.
+- `NotificationDelivery`: jedno powiadomienie wysłane jednym kanałem: `notification_id`, `channel_id` (para unikalna; usunięcie powiadomienia lub kanału usuwa dostawę), `status`, `attempts`, `created_at`, `last_attempt_at`, `delivered_at`, `error_message` (po polsku, bez adresu odbiorcy i treści odpowiedzi).
 
 ### 1.3. Enumy
 
@@ -117,6 +119,8 @@ erDiagram
 - `ExecutionTrigger`: `MANUAL`, `SCHEDULED`.
 - `UserRole`: `ADMIN`, `STEWARD`, `VIEWER` (roboczo, ADR-026).
 - `NotificationKind`: `DQS_BELOW_THRESHOLD`, `RULE_FAILED`, `STATISTICAL_OUTLIER`.
+- `NotificationChannelType`: `WEBHOOK` (ADR-046).
+- `DeliveryStatus`: `PENDING`, `SENT`, `FAILED`.
 
 ### 1.4. Parametry reguł (`parameters`, ADR-011)
 
@@ -174,8 +178,34 @@ Wszystkie endpointy poza `POST /auth/login` wymagają uwierzytelnienia JWT (ADR-
 | `GET /connections/{id}/executions` | logi wykonań (filtr statusu, paginacja) |
 | `POST /connections/{id}/profiling` | zlecenie profilowania (tabela, opcjonalnie kolumna), zwraca `queued` i `task_id` |
 | `GET /connections/{id}/profiling?table=&column=` | ostatnie wyniki profilowania |
-| `GET /notifications/?database_id=&unread=` | lista powiadomień |
+| `GET /notifications/?database_id=&unread=` | lista powiadomień z polem `deliveries` |
 | `POST /notifications/{id}/ack` | potwierdzenie powiadomienia |
+| `GET/POST /connections/{id}/channels` | lista i tworzenie kanałów webhook bazy (ADMIN) |
+| `PATCH/DELETE /channels/{id}` | edycja i usunięcie kanału (ADMIN) |
+| `POST /channels/{id}/test` | podpisana wiadomość testowa (ADMIN) |
+| `POST /deliveries/{id}/retry` | ponowienie nieudanej dostawy (STEWARD, ADMIN) |
+
+### 4.3. Webhook (ADR-046, ADR-048)
+
+**Kanały.** `POST /connections/{id}/channels` przyjmuje `url` (http lub https, bez danych logowania), `secret` (16 do 256 znaków), `kinds` (co najmniej jeden rodzaj, bez powtórzeń), opcjonalnie `channel_type` (`webhook`) i `is_active` (domyślnie `true`). Odpowiedź zawiera `id`, `database_id`, `channel_type`, `url_label` (sam schemat i host, np. `https://hooks.example.com`), `kinds`, `is_active` i `created_at`; pełny adres i sekret nigdy nie są zwracane. `PATCH /channels/{id}` zmienia `url`, `secret`, `kinds` i `is_active`; pominięty lub pusty `secret` oznacza brak zmiany, a `channel_type` i `database_id` są niezmienne (422). `DELETE` usuwa kanał razem z historią jego dostaw. `POST /channels/{id}/test` wysyła podpisaną wiadomość z `"test": true` i `"kind": "test"`, nie tworzy powiadomienia ani dostawy i zawsze zwraca 200 z polami `channel_id`, `ok`, `message` (po polsku), `status_code` i `duration_ms`, jak test połączenia (ADR-036).
+
+**Dostawy.** Przy zapisie powiadomienia worker tworzy w tej samej transakcji (w punkcie zapisu SAVEPOINT) dostawę `PENDING` dla każdego aktywnego kanału bazy, którego `kinds` obejmuje rodzaj zdarzenia, i po zatwierdzeniu transakcji kolejkuje zadanie `deliver_notification`. `GET /notifications/` zwraca w każdym powiadomieniu listę `deliveries` (`id`, `channel_id`, `channel_label`, `status`, `attempts`, `last_attempt_at`, `error_message`) pobraną jednym dodatkowym zapytaniem dla całej strony. `POST /deliveries/{id}/retry` przyjmuje tylko dostawę `FAILED` (inaczej 409), zeruje `attempts`, ustawia `PENDING` i kolejkuje wysyłkę.
+
+**Żądanie.** `POST` z treścią JSON w UTF-8:
+
+```json
+{"event_id": 123, "kind": "rule_failed", "test": false,
+ "created_at": "2026-12-22T10:15:00Z", "sent_at": "2026-12-22T10:15:02Z",
+ "database": {"id": 1, "name": "Hurtownia"}, "rule": {"id": 5, "name": "Brakujące e-maile"},
+ "message": "Reguła „Brakujące e-maile” nie przeszła: ...",
+ "url": "http://localhost:5173/notifications"}
+```
+
+`rule` ma wartość `null` dla `dqs_below_threshold`, a `url` to `APP_BASE_URL` z dopisanym `/notifications`. Treść zawiera wyłącznie metadane i liczby, bez wartości z baz źródłowych. Nagłówki: `Content-Type: application/json; charset=utf-8`, `X-DQM-Signature: sha256=<hex>` (HMAC-SHA256 surowych bajtów treści z sekretem kanału), `X-DQM-Event` (rodzaj zdarzenia), `X-DQM-Delivery` (identyfikator dostawy) i `User-Agent: DataQualityMonitor-Webhook/1.0`. Odbiorca weryfikuje podpis na niezmienionych bajtach treści, a pole `sent_at` pozwala mu odrzucić powtórzone wiadomości.
+
+**Wynik i ponowienia.** Sukcesem jest odpowiedź 2xx (status `SENT`, `delivered_at`). Limit czasu połączenia i odpowiedzi to 5 s. Odpowiedzi 5xx, 408 i 429, przekroczenie limitu czasu i błąd połączenia są ponawiane przez `self.retry` z opóźnieniem 10 s, a potem 60 s, bez blokowania workera (`--pool=solo`); po trzeciej nieudanej próbie status to `FAILED`. Przekierowania 3xx, pozostałe odpowiedzi 4xx, błąd TLS, adres zablokowany przez ochronę SSRF i nieaktywny kanał kończą dostawę od razu statusem `FAILED`.
+
+**Ochrona SSRF.** Dozwolone są schematy `http` i `https`. Nazwa hosta jest rozwiązywana, a każdy otrzymany adres musi być publiczny: odrzucane są adresy pętli zwrotnej, prywatne, link-local, zarezerwowane, nieokreślone, 100.64.0.0/10, multicast i adresy IPv4 zapisane jako IPv6. Sprawdzenie działa przy tworzeniu i edycji kanału (422) oraz przed każdą wysyłką. Połączenie idzie na sprawdzony adres, a nagłówek `Host` i nazwa serwera TLS pozostają nazwą z adresu, więc zmiana odpowiedzi DNS po sprawdzeniu nie przekieruje żądania. Przekierowania nie są obsługiwane. `WEBHOOK_ALLOW_PRIVATE_TARGETS=true` w `.env` wyłącza blokadę adresów lokalnych i prywatnych na potrzeby środowiska deweloperskiego.
 
 ## 5. Walidacja reguły (Pydantic)
 
@@ -201,3 +231,4 @@ Każdy krok to osobny, testowalny zakres (`pytest`, `ruff`) i osobny commit.
 10. Uwierzytelnianie JWT i role (po wyborze biblioteki do JWT).
 11. Profilowanie danych (zadanie Celery, `ProfilingResult`, endpointy).
 12. Detekcja statystyczna (`zscore`, `is_outlier`) i powiadomienia (`Notification`, endpointy).
+13. Webhook: `NotificationChannel`, `NotificationDelivery`, zadanie `deliver_notification`, endpointy kanałów i ponowień (ADR-046, ADR-048).

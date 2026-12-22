@@ -16,6 +16,7 @@ from dependencies import (
     rule_editors,
     time_range_filters,
 )
+from engine import RuleDefinitionError, validate_rule_definition
 from introspection import IdentifierError, TableName, verify_rule_identifiers
 from quality import latest_executions_of_rules
 
@@ -34,7 +35,9 @@ def create_rule(rule: schemas.ValidationRuleCreate, db: Session = Depends(get_db
     with connected_source(db_connection) as source:
         try:
             resolved = verify_rule_identifiers(source, rule)
-        except IdentifierError as error:
+            # Patterns and SQL are checked once here; PATCH cannot change them (ADR-035).
+            validate_rule_definition(source, rule)
+        except (IdentifierError, RuleDefinitionError) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
 
     values = rule.model_dump()

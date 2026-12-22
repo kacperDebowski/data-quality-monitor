@@ -5,21 +5,27 @@ quoted by the dialect, and user-provided values (regex patterns, range bounds) a
 parameters, never formatted into SQL. Execution happens in a read-only session (source_db).
 """
 
+import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from sqlalchemy import Text, column, exists, func, not_, or_, select, table, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.sql import ColumnElement, Executable, TableClause
 
 from introspection import TableName, verify_rule_identifiers
 from models import CheckType, ExecutionStatus, RuleType, ValidationRule
-from source_db import source_session
+from source_db import UserFacingError, describe_error, is_query_error, source_session, sqlstate
 
 
-class RuleExecutionError(Exception):
+class RuleExecutionError(UserFacingError):
     pass
+
+
+class RuleDefinitionError(UserFacingError):
+    """The check a new rule defines cannot run on its source (reported as 422)."""
 
 
 @dataclass(frozen=True)
@@ -177,3 +183,74 @@ def run_rule(
             f"({rows_scanned}). Sprawdź zapytania custom_sql i total_sql."
         )
     return CheckResult(anomaly_count, rows_scanned, duration_ms)
+
+
+# --- Validation of a new rule's definition (ADR-047) ---
+
+LEADING_COMMENTS = re.compile(r"(?:\s+|--[^\n]*|/\*.*?\*/)*", re.DOTALL)
+FIRST_WORD = re.compile(r"[A-Za-z]+")
+READ_KEYWORDS = {"select", "with"}
+
+
+def first_keyword(sql: str) -> str:
+    rest = sql[LEADING_COMMENTS.match(sql).end() :]
+    found = FIRST_WORD.match(rest)
+    return found.group(0).lower() if found else ""
+
+
+def without_trailing_semicolons(sql: str) -> str:
+    sql = sql.strip()
+    while sql.endswith(";"):
+        sql = sql[:-1].rstrip()
+    return sql
+
+
+def validate_pattern(connection: Connection, pattern: str) -> None:
+    try:
+        with connection.begin_nested():
+            connection.execute(text("SELECT '' ~ :pattern"), {"pattern": pattern})
+    except DBAPIError as error:
+        if sqlstate(error) != "2201B":
+            raise
+        raise RuleDefinitionError(
+            "Wzorzec nie jest poprawnym wyrażeniem regularnym PostgreSQL (SQLSTATE 2201B)."
+        ) from None
+
+
+def validate_read_query(connection: Connection, sql: str, field_name: str) -> None:
+    """Plans the query without running it; only a single read-only SELECT or WITH passes.
+
+    The query is planned as a subquery: PostgreSQL rejects there a data-modifying WITH, SELECT
+    INTO, other statement types and several statements, so writing queries fail at planning.
+    EXPLAIN without ANALYZE does not execute the query.
+    """
+    if first_keyword(sql) not in READ_KEYWORDS:
+        raise RuleDefinitionError(
+            f"Zapytanie {field_name} musi być pojedynczą instrukcją SELECT lub WITH."
+        )
+    # The newline keeps a trailing "--" comment from swallowing the closing parenthesis.
+    explain = f"EXPLAIN SELECT 1 FROM ({without_trailing_semicolons(sql)}\n) AS {field_name}_check"
+    try:
+        with connection.begin_nested():
+            connection.execute(text(explain))
+    except DBAPIError as error:
+        if not is_query_error(error):
+            raise
+        if sqlstate(error) == "0A000":
+            reason = (
+                "zapytanie może tylko odczytywać dane i nie może zawierać instrukcji "
+                "zmieniających dane w klauzuli WITH (SQLSTATE 0A000)."
+            )
+        else:
+            reason = describe_error(error).removeprefix("Błąd bazy źródłowej: ")
+        raise RuleDefinitionError(f"Zapytanie {field_name} jest nieprawidłowe: {reason}") from None
+
+
+def validate_rule_definition(connection: Connection, rule) -> None:
+    """Checks a new rule's pattern or SQL on its source; accepts the ORM model or the API schema."""
+    if rule.rule_type == RuleType.CUSTOM_SQL:
+        validate_read_query(connection, rule.custom_sql, "custom_sql")
+        if rule.total_sql:
+            validate_read_query(connection, rule.total_sql, "total_sql")
+    elif rule.check_type == CheckType.REGEX:
+        validate_pattern(connection, rule.parameters["pattern"])

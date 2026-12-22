@@ -1,9 +1,11 @@
 """Statistical anomaly detection and notification events (ADR-008, ADR-025, ADR-039).
 
 Runs after an execution is committed: it fills zscore and is_outlier of the execution and adds
-RULE_FAILED, STATISTICAL_OUTLIER and DQS_BELOW_THRESHOLD events for data stewards.
+RULE_FAILED, STATISTICAL_OUTLIER and DQS_BELOW_THRESHOLD events for data stewards, together with
+their webhook deliveries (ADR-046).
 """
 
+import logging
 import statistics
 from dataclasses import dataclass
 
@@ -12,9 +14,12 @@ from sqlalchemy.orm import Session
 
 from models import (
     DatabaseConnection,
+    DeliveryStatus,
     DqsSnapshot,
     ExecutionStatus,
     Notification,
+    NotificationChannel,
+    NotificationDelivery,
     NotificationKind,
     RuleExecutionHistory,
     ValidationRule,
@@ -24,6 +29,7 @@ from models import (
 ZSCORE_WINDOW = 20
 ZSCORE_MIN_HISTORY = 5
 ZSCORE_THRESHOLD = 3.0
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -117,6 +123,7 @@ def notify_execution(
             )
         )
     db.add_all(notifications)
+    create_deliveries(db, notifications)
     db.commit()
     return notifications
 
@@ -152,5 +159,54 @@ def notify_dqs(
         ),
     )
     db.add(notification)
+    create_deliveries(db, [notification])
     db.commit()
     return notification
+
+
+def create_deliveries(db: Session, notifications: list[Notification]) -> None:
+    """Adds a PENDING delivery for each active channel of the database that takes the kind.
+
+    Runs in a savepoint of the notifications' transaction: a failure here is logged and drops
+    only the deliveries, never the notifications or the execution result (ADR-039).
+    """
+    if not notifications:
+        return
+    try:
+        with db.begin_nested():
+            database_ids = {notification.database_id for notification in notifications}
+            channels = db.scalars(
+                select(NotificationChannel).where(
+                    NotificationChannel.database_id.in_(database_ids),
+                    NotificationChannel.is_active.is_(True),
+                )
+            ).all()
+            for notification in notifications:
+                for channel in channels:
+                    if (
+                        channel.database_id == notification.database_id
+                        and notification.kind.value in channel.kinds
+                    ):
+                        db.add(
+                            NotificationDelivery(
+                                notification=notification,
+                                channel=channel,
+                                status=DeliveryStatus.PENDING,
+                            )
+                        )
+    except Exception:
+        logger.exception("Failed to create webhook deliveries")
+
+
+def pending_delivery_ids(db: Session, notifications: list[Notification]) -> list[int]:
+    ids = [notification.id for notification in notifications]
+    if not ids:
+        return []
+    delivery = NotificationDelivery
+    return list(
+        db.scalars(
+            select(delivery.id)
+            .where(delivery.notification_id.in_(ids), delivery.status == DeliveryStatus.PENDING)
+            .order_by(delivery.id)
+        )
+    )

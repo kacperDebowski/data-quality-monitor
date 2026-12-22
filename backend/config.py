@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # HS256 signing key for access tokens (ADR-018).
     jwt_secret_key: str
     access_token_expire_minutes: int = Field(60, gt=0)
+    # Base address of the web app, used for links in webhook payloads (ADR-046).
+    app_base_url: str = "http://localhost:5173"
+    # Development only: lets webhooks target loopback and private addresses (SSRF guard, ADR-048).
+    webhook_allow_private_targets: bool = False
 
     @field_validator("cors_origins", mode="before")
     @classmethod

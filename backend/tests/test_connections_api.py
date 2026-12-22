@@ -122,7 +122,7 @@ def test_connection_test_reports_unreachable_source(client):
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is False
-    assert body["message"].startswith("Błąd połączenia z bazą źródłową")
+    assert body["message"].startswith("Błąd połączenia z bazą źródłową: nie można")
     assert (body["server_version"], body["duration_ms"]) == (None, None)
     assert "s3cret" not in response.text
 
@@ -135,8 +135,9 @@ def test_connection_test_reports_rejected_credentials(client, source_database_ur
     body = client.post(f"/connections/{connection_id}/test").json()
 
     assert body["ok"] is False
-    assert body["message"].startswith("Błąd bazy źródłowej")
+    assert body["message"].startswith("Błąd bazy źródłowej: nieprawidłowy użytkownik lub hasło")
     assert "zle-haslo" not in body["message"]
+    assert "authentication failed" not in body["message"]
 
 
 def test_connection_test_of_unknown_connection_returns_404(client):
