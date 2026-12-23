@@ -1,0 +1,87 @@
+# The whole application in containers (ADR-049), used together with docker-compose.yml,
+# which start.ps1 keeps using alone for local development:
+#   docker compose -f docker-compose.yml -f docker-compose.app.yml up --build -d
+# The project name and the postgres_data volume are the same as in development, so both modes
+# work on the same data; they share ports 8000 and 5173, so only one mode runs at a time.
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: data-quality-monitor-backend:local
+  env_file: .env
+  environment:
+    # Service names instead of 127.0.0.1 from .env. A password with @ : / % must be
+    # URL-encoded in POSTGRES_PASSWORD to be used here.
+    DATABASE_URL: postgresql+pg8000://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-data_quality_db}
+    REDIS_URL: redis://redis:6379/0
+    # Sources saved with the host address of the PostgreSQL container are reached by its name.
+    SOURCE_HOST_MAP: ${SOURCE_HOST_MAP:-127.0.0.1:5433=postgres:5432,localhost:5433=postgres:5432}
+  restart: unless-stopped
+
+x-after-migration: &after-migration
+  migrate:
+    condition: service_completed_successfully
+  redis:
+    condition: service_healthy
+
+services:
+  postgres:
+    healthcheck:
+      # Over TCP: on a new volume the image first runs a temporary init server that listens only
+      # on the Unix socket, and a socket check would report it as ready too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB:-data_quality_db}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    ports:
+      - "8000:8000"
+    depends_on: *after-migration
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "celery_worker.celery_app", "worker", "--loglevel=info", "--pool=solo"]
+    depends_on: *after-migration
+
+  # Exactly one Beat instance, otherwise scheduled rules would be dispatched twice (ADR-024).
+  beat:
+    <<: *backend
+    command:
+      - celery
+      - -A
+      - celery_worker.celery_app
+      - beat
+      - --loglevel=info
+      - --schedule=/tmp/celerybeat-schedule
+    depends_on: *after-migration
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    image: data-quality-monitor-frontend:local
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+    restart: unless-stopped

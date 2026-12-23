@@ -9,6 +9,19 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 # A single .env in the repository root is shared with docker-compose.
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 JWT_SECRET_MIN_LENGTH = 32
+DEFAULT_POSTGRES_PORT = 5432
+SOURCE_HOST_MAP_MESSAGE = (
+    "SOURCE_HOST_MAP musi mieć postać host:port=host:port, np. "
+    "127.0.0.1:5433=postgres:5432; kolejne pary oddziel przecinkami."
+)
+
+
+def split_host_port(value: str) -> tuple[str, int]:
+    """Splits "host:port"; raises ValueError for a missing host or an invalid port."""
+    host, separator, port = value.strip().rpartition(":")
+    if not separator or not host or not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(value)
+    return host.lower(), int(port)
 
 
 class Settings(BaseSettings):
@@ -27,6 +40,9 @@ class Settings(BaseSettings):
     app_base_url: str = "http://localhost:5173"
     # Development only: lets webhooks target loopback and private addresses (SSRF guard, ADR-048).
     webhook_allow_private_targets: bool = False
+    # Containers only: source addresses saved for the host are reached under another name and
+    # port, e.g. 127.0.0.1:5433=postgres:5432 (ADR-049). Keys and values are "host:port".
+    source_host_map: Annotated[dict[str, str], NoDecode] = {}
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -34,6 +50,24 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @field_validator("source_host_map", mode="before")
+    @classmethod
+    def parse_source_host_map(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        mapping = {}
+        for entry in filter(None, (part.strip() for part in value.split(","))):
+            source, separator, target = entry.partition("=")
+            try:
+                if not separator:
+                    raise ValueError(entry)
+                source_host, source_port = split_host_port(source)
+                target_host, target_port = split_host_port(target)
+            except ValueError:
+                raise ValueError(SOURCE_HOST_MAP_MESSAGE) from None
+            mapping[f"{source_host}:{source_port}"] = f"{target_host}:{target_port}"
+        return mapping
 
     @field_validator("fernet_key")
     @classmethod

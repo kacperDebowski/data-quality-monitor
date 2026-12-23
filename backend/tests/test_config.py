@@ -67,3 +67,34 @@ def test_missing_jwt_secret_is_rejected(monkeypatch):
 
     with pytest.raises(ValidationError, match="jwt_secret_key"):
         Settings(_env_file=None)
+
+
+def test_source_host_map_is_parsed(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", DB_URL)
+    monkeypatch.setenv("SOURCE_HOST_MAP", " 127.0.0.1:5433=postgres:5432, LOCALHOST:5433=db:5432,")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.source_host_map == {
+        "127.0.0.1:5433": "postgres:5432",
+        "localhost:5433": "db:5432",
+    }
+
+
+def test_source_host_map_is_empty_by_default(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", DB_URL)
+    monkeypatch.delenv("SOURCE_HOST_MAP", raising=False)
+
+    assert Settings(_env_file=None).source_host_map == {}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["127.0.0.1:5433", "127.0.0.1=postgres:5432", "127.0.0.1:5433=postgres:x", ":5433=db:5432"],
+)
+def test_invalid_source_host_map_is_rejected_in_polish(monkeypatch, value):
+    monkeypatch.setenv("DATABASE_URL", DB_URL)
+    monkeypatch.setenv("SOURCE_HOST_MAP", value)
+
+    with pytest.raises(ValidationError, match="SOURCE_HOST_MAP musi mieć postać host:port"):
+        Settings(_env_file=None)

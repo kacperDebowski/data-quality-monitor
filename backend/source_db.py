@@ -15,7 +15,7 @@ from sqlalchemy.engine import URL, Connection, make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
-from config import get_settings
+from config import DEFAULT_POSTGRES_PORT, get_settings, split_host_port
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,15 @@ def normalize_source_uri(uri: str) -> URL:
     if url.get_backend_name() != "postgresql":
         raise SourceDatabaseError("Obsługiwane są wyłącznie bazy PostgreSQL (postgresql://...).")
     # Only pg8000 is installed (ADR-002); postgresql:// and other driver suffixes are rewritten.
-    return url.set(drivername=SOURCE_DRIVERNAME)
+    url = url.set(drivername=SOURCE_DRIVERNAME)
+    # Inside containers an address saved for the host points at the container itself, so it is
+    # rewritten to the service name; the stored, encrypted URI stays unchanged (ADR-049).
+    host_map = get_settings().source_host_map
+    target = host_map.get(f"{(url.host or '').lower()}:{url.port or DEFAULT_POSTGRES_PORT}")
+    if target:
+        host, port = split_host_port(target)
+        url = url.set(host=host, port=port)
+    return url
 
 
 def server_error_fields(error: Exception) -> dict | None:

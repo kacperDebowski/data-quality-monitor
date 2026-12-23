@@ -77,7 +77,7 @@ class DeliveryStatus(enum.Enum):
     FAILED = "failed"
 
 
-# Working role set (ADR-026); the final set is an open decision.
+# Final role set (ADR-044); permissions as in ADR-037 to ADR-039.
 class UserRole(enum.Enum):
     ADMIN = "admin"  # users, connections and rules
     STEWARD = "steward"  # rules and their execution

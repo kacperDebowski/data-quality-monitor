@@ -12,7 +12,6 @@
 **/*.dbmdl
 **/*.jfm
 **/bin
-**/charts
 **/docker-compose*
 **/compose*
 **/Dockerfile*
@@ -23,3 +22,13 @@
 **/values.dev.yaml
 LICENSE
 README.md
+
+# Data Quality Monitor (ADR-049): local environments, build output, data and caches
+**/venv
+**/__pycache__
+**/dist
+**/.pytest_cache
+**/.ruff_cache
+backend/celerybeat-schedule*
+backup.sql
+evaluation/output

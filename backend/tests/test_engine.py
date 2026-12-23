@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy.dialects import postgresql
 
+from config import get_settings
 from engine import (
     CheckResult,
     RuleExecutionError,
@@ -265,6 +266,40 @@ def test_source_uri_is_normalized_to_pg8000(uri):
 
     assert url.drivername == "postgresql+pg8000"
     assert (url.username, url.password, url.port, url.database) == ("u", "p", 5433, "db")
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected"),
+    [
+        ("postgresql://u:p@127.0.0.1:5433/db", ("postgres", 5432)),
+        ("postgresql://u:p@LOCALHOST:5433/db", ("postgres", 5432)),
+        ("postgresql://u:p@source-host/db", ("replica", 6432)),
+        ("postgresql://u:p@127.0.0.1:5434/db", ("127.0.0.1", 5434)),
+        ("postgresql://u:p@db.example.com:5433/db", ("db.example.com", 5433)),
+    ],
+    ids=["mapped", "host-case", "default-port", "other-port", "other-host"],
+)
+def test_source_host_map_rewrites_only_matching_addresses(monkeypatch, uri, expected):
+    """ADR-049: containers reach sources saved as 127.0.0.1:5433 under the service name."""
+    monkeypatch.setattr(
+        get_settings(),
+        "source_host_map",
+        {
+            "127.0.0.1:5433": "postgres:5432",
+            "localhost:5433": "postgres:5432",
+            "source-host:5432": "replica:6432",
+        },
+    )
+
+    url = normalize_source_uri(uri)
+
+    assert (url.host, url.port) == expected
+    assert (url.drivername, url.username, url.password, url.database) == (
+        "postgresql+pg8000",
+        "u",
+        "p",
+        "db",
+    )
 
 
 def test_non_postgresql_uri_is_rejected():
