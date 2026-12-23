@@ -113,3 +113,23 @@ Polecenia dla PowerShell w katalogu głównym repozytorium. `<POSTGRES_USER>` to
 4. W aplikacji (jako `admin`): Bazy danych, nowe źródło `Sklep (syntetyczny)` z adresem `postgresql+pg8000://dq_reader:<hasło>@127.0.0.1:5433/dq_synthetic`, potem „Testuj połączenie”.
 5. Utwórz reguły R1 do R7 z tabeli w sekcji 2. Dla każdej włącz harmonogram z interwałem 60 min (Celery Beat i worker muszą działać, ADR-035), żeby trend DQS objął wiele dni.
 6. Sprawdź po pierwszych wykonaniach, że liczby anomalii zgadzają się z tabelą „Oczekiwane wyniki”.
+
+## 4. Ewaluacja (K4)
+
+Po kilku wykonaniach reguł R1 do R7:
+
+1. Precision i recall oraz zgodność z historią i DQS (bez haseł, korzysta z `.env`; `<id>` to identyfikator źródła `Sklep (syntetyczny)`):
+
+   ```
+   backend\venv\Scripts\python.exe evaluation\evaluate.py --connection-id <id>
+   ```
+
+   Wynik: `evaluation/results/synthetic_evaluation.json` i `.md`. Rozbieżność „anomaly_count w historii różni się od liczby z silnika teraz” oznacza, że dane źródła zmieniły się od ostatniego wykonania reguły.
+
+2. Scenariusz detekcji statystycznej: w aplikacji utwórz drugie źródło `Sklep: scenariusz odchyleń` z tym samym adresem `dq_synthetic` (osobne połączenie nie zmienia DQS źródła syntetycznego). Przy działających API i workerze:
+
+   ```
+   backend\venv\Scripts\python.exe evaluation\outlier_scenario.py --connection-id <id scenariusza> --email <konto steward lub admin> --owner <POSTGRES_USER>
+   ```
+
+   Skrypt pyta o hasło właściciela bazy i hasło konta aplikacji, tworzy tabelę `outlier_probe` (z `GRANT SELECT` dla `dq_reader`) i trzy reguły z prefiksem „Scenariusz odchyleń:”. Wykonuje 13 przebiegów na regułę (około 40 wykonań, kilka minut). Ponowne uruchomienie usuwa reguły poprzedniego przebiegu razem z historią. Wynik: `evaluation/results/outlier_scenario.json` i `.md`.
