@@ -789,3 +789,37 @@ def test_rule_list_query_count_does_not_grow_with_rules(
 
     assert (rules_before, rules_after) == (2, 6)
     assert queries_after == queries_before
+
+
+def test_execution_waits_in_queue_while_the_worker_is_stopped(
+    client, database_id, session_factory, monkeypatch
+):
+    """Scenario B4 of docs/TESTS.md: the broker accepts the task, but no worker takes it."""
+    import celery_worker
+
+    broker_queue = []
+
+    class FakeTask:
+        id = "task-1"
+
+    def delay(*args):
+        broker_queue.append(args)
+        return FakeTask()
+
+    monkeypatch.setattr(celery_worker.execute_validation_rule, "delay", delay)
+    monkeypatch.setattr(celery_worker, "SessionLocal", session_factory)
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    response = client.post(f"/rules/{rule_id}/execute")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "queued"
+    assert response.json()["task_id"] == "task-1"
+    assert broker_queue == [(rule_id, "manual")]
+    assert client.get(f"/rules/{rule_id}/history").json() == []
+
+    # The worker starts and takes the waiting task.
+    celery_worker.execute_validation_rule.run(*broker_queue.pop())
+
+    [entry] = client.get(f"/rules/{rule_id}/history").json()
+    assert (entry["status"], entry["trigger"], entry["anomaly_count"]) == ("failed", "manual", 1)

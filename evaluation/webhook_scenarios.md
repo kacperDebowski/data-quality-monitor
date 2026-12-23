@@ -102,17 +102,17 @@ Ustaw `WEBHOOK_ALLOW_PRIVATE_TARGETS=false` w `.env`, zrestartuj API i workera. 
 
 | Scenariusz | Oczekiwany wynik | Wynik rzeczywisty | Zgodny |
 |---|---|---|---|
-| S1 wiadomość testowa | `VALID`, sukces w UI; inny sekret: `INVALID` | | |
-| S2 reguła failed | `sent`, `attempts = 1` | | |
-| S3 HTTP 500 | 3 żądania, odstępy 10 s i 60 s, `failed`, `attempts = 3` | | |
-| S4 opóźnienie 7 s | 3 próby po 5 s, `failed`, komunikat o limicie czasu | | |
-| S5 HTTP 404 / 302 | `failed`, `attempts = 1` | | |
-| S6 kanał wyłączony | 1 żądanie, `failed`, „Kanał jest nieaktywny.” | | |
-| S7 „Ponów” | `sent`, `attempts = 1` | | |
-| S8 SSRF przy `false` | brak żądania, `failed`, komunikat SSRF | | |
-| S9 inna reguła | wykonanie bez czekania na ponowienia | | |
-| S10 role | brak panelu kanałów; viewer bez „Ponów” | | |
+| S1 wiadomość testowa | `VALID`, sukces w UI; inny sekret: `INVALID` | zgodny z oczekiwanym | tak |
+| S2 reguła failed | `sent`, `attempts = 1` | zgodny z oczekiwanym | tak |
+| S3 HTTP 500 | 3 żądania, odstępy 10 s i 60 s, `failed`, `attempts = 3` | zgodny z oczekiwanym | tak |
+| S4 opóźnienie 7 s | 3 próby po 5 s, `failed`, komunikat o limicie czasu | zgodny z oczekiwanym | tak |
+| S5 HTTP 404 / 302 | `failed`, `attempts = 1` | zgodny z oczekiwanym | tak |
+| S6 kanał wyłączony | 1 żądanie, `failed`, „Kanał jest nieaktywny.” | zgodny z oczekiwanym | tak |
+| S7 „Ponów” | `sent`, `attempts = 1` | zgodny z oczekiwanym | tak |
+| S8 SSRF przy `false` | brak żądania, `failed`, komunikat SSRF | zgodny z oczekiwanym | tak |
+| S9 inna reguła | wykonanie bez czekania na ponowienia | zgodny z oczekiwanym | tak |
+| S10 role | brak panelu kanałów; viewer bez „Ponów” | zgodny z oczekiwanym | tak |
 
-Wykryte błędy (scenariusz, objaw, oczekiwanie):
+Scenariusze przeszedł ręcznie autor 2026-12-23.
 
--
+Wykryte błędy (scenariusz, objaw, oczekiwanie): brak.
