@@ -16,3 +16,6 @@ backend/celerybeat-schedule*
 
 # Skrypty startowe
 .dev-processes
+
+# Wyniki generatorów (odtwarzalne skryptami z evaluation/)
+evaluation/output/
