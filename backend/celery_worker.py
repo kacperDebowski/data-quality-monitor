@@ -23,6 +23,9 @@ DISPATCH_TOLERANCE = timedelta(seconds=DISPATCH_PERIOD_SECONDS / 2)
 # Delays before the 2nd and 3rd delivery attempt (ADR-046: at most 3 attempts, growing delay).
 DELIVERY_RETRY_DELAYS_SECONDS = (10, 60)
 QUEUE_FAILED_MESSAGE = "Nie udało się zakolejkować wysyłki; ponów dostawę."
+QUEUE_UNAVAILABLE_MESSAGE = (
+    "Kolejka zadań jest niedostępna. Zlecenie nie zostało przyjęte; spróbuj ponownie za chwilę."
+)
 logger = logging.getLogger(__name__)
 
 celery_app = Celery("data_quality_tasks", broker=REDIS_URL, backend=REDIS_URL)
@@ -241,6 +244,19 @@ FAST_PUBLISH_OPTIONS = {
         "interval_max": 0.2,
     },
 }
+
+
+class QueueUnavailableError(Exception):
+    """The broker refused a task queued from an API request."""
+
+
+def publish_from_request(task, *args):
+    """Queues a task for an API request; raises QueueUnavailableError when the broker is down."""
+    try:
+        return task.apply_async(args, **FAST_PUBLISH_OPTIONS)
+    except Exception as error:
+        logger.exception("Failed to queue task %s", task.name)
+        raise QueueUnavailableError from error
 
 
 def queue_delivery(db, delivery_id: int, fail_fast: bool = False) -> bool:

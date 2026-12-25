@@ -802,11 +802,11 @@ def test_execution_waits_in_queue_while_the_worker_is_stopped(
     class FakeTask:
         id = "task-1"
 
-    def delay(*args):
+    def apply_async(args, **options):
         broker_queue.append(args)
         return FakeTask()
 
-    monkeypatch.setattr(celery_worker.execute_validation_rule, "delay", delay)
+    monkeypatch.setattr(celery_worker.execute_validation_rule, "apply_async", apply_async)
     monkeypatch.setattr(celery_worker, "SessionLocal", session_factory)
     rule_id = create_rule(client, database_id).json()["id"]
 
@@ -823,3 +823,41 @@ def test_execution_waits_in_queue_while_the_worker_is_stopped(
 
     [entry] = client.get(f"/rules/{rule_id}/history").json()
     assert (entry["status"], entry["trigger"], entry["anomaly_count"]) == ("failed", "manual", 1)
+
+
+def test_manual_execution_is_published_fail_fast(client, database_id, monkeypatch):
+    import celery_worker
+
+    published = []
+
+    class FakeTask:
+        id = "task-1"
+
+    def apply_async(args, **options):
+        published.append((args, options))
+        return FakeTask()
+
+    monkeypatch.setattr(celery_worker.execute_validation_rule, "apply_async", apply_async)
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    assert client.post(f"/rules/{rule_id}/execute").status_code == 200
+    assert published == [((rule_id, "manual"), celery_worker.FAST_PUBLISH_OPTIONS)]
+
+
+def test_execution_reports_unavailable_queue(client, database_id, monkeypatch):
+    """Defect D1 of docs/TESTS.md: a broker failure is a 503 with a Polish message, not a 500."""
+    from kombu.exceptions import OperationalError
+
+    import celery_worker
+
+    def broker_down(args, **options):
+        raise OperationalError("Error 10061 connecting to 127.0.0.1:1.")
+
+    monkeypatch.setattr(celery_worker.execute_validation_rule, "apply_async", broker_down)
+    rule_id = create_rule(client, database_id).json()["id"]
+
+    response = client.post(f"/rules/{rule_id}/execute")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == celery_worker.QUEUE_UNAVAILABLE_MESSAGE
+    assert client.get(f"/rules/{rule_id}/history").json() == []

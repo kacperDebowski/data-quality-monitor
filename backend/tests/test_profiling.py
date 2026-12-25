@@ -1,7 +1,8 @@
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine, text
+from kombu.exceptions import OperationalError
+from sqlalchemy import create_engine, select, text
 
 import celery_worker
 import models
@@ -191,11 +192,11 @@ def queued(monkeypatch):
     class FakeTask:
         id = "task-1"
 
-    def delay(*args):
+    def apply_async(args, **options):
         calls.append(args)
         return FakeTask()
 
-    monkeypatch.setattr(celery_worker.profile_source_table, "delay", delay)
+    monkeypatch.setattr(celery_worker.profile_source_table, "apply_async", apply_async)
     return calls
 
 
@@ -256,6 +257,40 @@ def test_request_for_unreachable_source_returns_bad_gateway(client, queued):
 
     assert response.status_code == 502
     assert queued == []
+
+
+def test_request_is_published_fail_fast(client, database_id, monkeypatch):
+    published = []
+
+    class FakeTask:
+        id = "task-1"
+
+    def apply_async(args, **options):
+        published.append(options)
+        return FakeTask()
+
+    monkeypatch.setattr(celery_worker.profile_source_table, "apply_async", apply_async)
+    client.post(f"/connections/{database_id}/profiling", json={"table": "dq_source.customers"})
+
+    assert published == [celery_worker.FAST_PUBLISH_OPTIONS]
+
+
+def test_request_reports_unavailable_queue(client, database_id, session_factory, monkeypatch):
+    """Defect D1 of docs/TESTS.md: a broker failure is a 503 with a Polish message, not a 500."""
+
+    def broker_down(args, **options):
+        raise OperationalError("Error 10061 connecting to 127.0.0.1:1.")
+
+    monkeypatch.setattr(celery_worker.profile_source_table, "apply_async", broker_down)
+
+    response = client.post(
+        f"/connections/{database_id}/profiling", json={"table": "dq_source.customers"}
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == celery_worker.QUEUE_UNAVAILABLE_MESSAGE
+    with session_factory() as db:
+        assert db.scalars(select(models.ProfilingResult)).all() == []
 
 
 @pytest.mark.parametrize("method", ["get", "post"])

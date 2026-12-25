@@ -4,7 +4,12 @@ from sqlalchemy.orm import Session
 
 import models
 import schemas
-from celery_worker import profile_source_table
+from celery_worker import (
+    QUEUE_UNAVAILABLE_MESSAGE,
+    QueueUnavailableError,
+    profile_source_table,
+    publish_from_request,
+)
 from database import get_db
 from dependencies import connected_source, get_connection_or_404, rule_editors
 from introspection import IdentifierError, TableName, verify_profiling_target
@@ -32,7 +37,10 @@ def request_profiling(
             raise HTTPException(status_code=422, detail=str(error)) from error
 
     qualified = f"{target.schema}.{target.name}"
-    task = profile_source_table.delay(connection_id, qualified, request.column)
+    try:
+        task = publish_from_request(profile_source_table, connection_id, qualified, request.column)
+    except QueueUnavailableError as error:
+        raise HTTPException(status_code=503, detail=QUEUE_UNAVAILABLE_MESSAGE) from error
     return schemas.ProfilingQueuedResponse(
         task_id=task.id, target_table=qualified, target_column=request.column
     )

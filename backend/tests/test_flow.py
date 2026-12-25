@@ -55,7 +55,11 @@ def eager_tasks(monkeypatch, session_factory):
             task.run(*args)
             return FakeTask()
 
+        def apply_async(args, delay=delay, **options):
+            return delay(*args)
+
         monkeypatch.setattr(task, "delay", delay)
+        monkeypatch.setattr(task, "apply_async", apply_async)
     return queued
 
 

@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 
 import models
 import schemas
-from celery_worker import execute_validation_rule, first_run_at
+from celery_worker import (
+    QUEUE_UNAVAILABLE_MESSAGE,
+    QueueUnavailableError,
+    execute_validation_rule,
+    first_run_at,
+    publish_from_request,
+)
 from database import get_db
 from dependencies import (
     connected_source,
@@ -123,7 +129,12 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db)):
 def run_rule_now(rule_id: int, db: Session = Depends(get_db)):
     """Zleca natychmiastowe wykonanie reguły walidacyjnej w tle przez Celery."""
     get_rule_or_404(db, rule_id)
-    task = execute_validation_rule.delay(rule_id, models.ExecutionTrigger.MANUAL.value)
+    try:
+        task = publish_from_request(
+            execute_validation_rule, rule_id, models.ExecutionTrigger.MANUAL.value
+        )
+    except QueueUnavailableError as error:
+        raise HTTPException(status_code=503, detail=QUEUE_UNAVAILABLE_MESSAGE) from error
     return {
         "status": "queued",
         "message": f"Reguła {rule_id} została przekazana do wykonania w tle.",
